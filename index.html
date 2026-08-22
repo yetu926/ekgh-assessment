@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CASH / IPPS / IPC Assessment Tool</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#14515f" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="CASH-IPC" />
+  <!-- SheetJS for XLSX export (Google Sheets-compatible) -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img class="brand-logo" src="hospital-logo.png" alt="Eka Kotebe General Hospital" />
+      <div class="brand-text">
+        <span class="logo">CASH · IPPS · IPC</span>
+        <span class="brand-sub">Healthcare Facility Assessment Toolkit</span>
+      </div>
+    </div>
+    <nav class="module-nav" id="moduleNav">
+      <!-- buttons rendered by app.js from MODULE_KEYS -->
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- ============================================================
+         HOSPITAL INFO PANEL
+         ============================================================ -->
+    <section class="card" id="hospitalInfo">
+      <header class="card-head">
+        <h2>Hospital Information</h2>
+        <span class="hint">All fields auto-save to your browser (localStorage)</span>
+      </header>
+      <div class="form-grid">
+        <label>Date of Assessment
+          <input type="date" data-info="date" />
+        </label>
+        <label>Hospital Name
+          <input type="text" data-info="hospital" placeholder="e.g. Eka Kotebe General Hospital" />
+        </label>
+        <label>Region / Zone / Sub-city
+          <input type="text" data-info="region" placeholder="e.g. Addis Ababa, Kirkos" />
+        </label>
+        <label>Woreda / District
+          <input type="text" data-info="woreda" />
+        </label>
+        <label>CEO Name
+          <input type="text" data-info="ceoName" />
+        </label>
+        <label>CEO Phone
+          <input type="tel" data-info="ceoPhone" />
+        </label>
+        <label>CEO Email
+          <input type="email" data-info="ceoEmail" />
+        </label>
+        <label>CASH Focal Person
+          <input type="text" data-info="focalName" />
+        </label>
+        <label>Focal Phone
+          <input type="tel" data-info="focalPhone" />
+        </label>
+        <label>Focal Email
+          <input type="email" data-info="focalEmail" />
+        </label>
+        <label>Total Staff
+          <input type="number" min="0" data-info="totalStaff" />
+        </label>
+        <label>Environmental Health Officers
+          <input type="number" min="0" data-info="envHealth" />
+        </label>
+        <label>Cleaners
+          <input type="number" min="0" data-info="cleaners" />
+        </label>
+        <label>Laundry Staff
+          <input type="number" min="0" data-info="laundry" />
+        </label>
+      </div>
+
+      <h3 class="sub">Assessors</h3>
+      <table class="assessors">
+        <thead>
+          <tr><th>#</th><th>Name</th><th>Position / Dept</th><th>Sign</th></tr>
+        </thead>
+        <tbody id="assessorsBody">
+          <!-- 5 rows injected by app.js -->
+        </tbody>
+      </table>
+    </section>
+
+    <!-- ============================================================
+         SCORE LEGEND + DEFINITION
+         ============================================================ -->
+    <section class="card legend-card" id="legendCard">
+      <header class="card-head">
+        <h2>Scoring Legend</h2>
+      </header>
+      <div class="legend" id="legendBox"></div>
+      <p class="definition" id="definitionBox"></p>
+    </section>
+
+    <!-- ============================================================
+         PROGRESS BAR
+         ============================================================ -->
+    <section class="card progress-card" id="progressCard">
+      <div class="progress-meta">
+        <h2 id="moduleTitle">Module Title</h2>
+        <span id="progressPercent" class="big-percent">0%</span>
+      </div>
+      <div class="progress-bar">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+      <div class="progress-stats">
+        <span id="progressStats">0 of 0 criteria scored</span>
+        <button class="btn-link" id="resetModuleBtn">Reset this module</button>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         ASSESSMENT FORM
+         ============================================================ -->
+    <section id="assessmentRoot" class="assessment-root"></section>
+
+    <!-- ============================================================
+         ACTIONS
+         ============================================================ -->
+    <section class="card actions-card">
+      <header class="card-head">
+        <h2>Save & Transform to Google Sheets</h2>
+        <span class="hint">Pick the format that fits your workflow</span>
+      </header>
+      <div class="actions">
+        <button id="exportXlsxBtn" class="btn primary">⬇ Export to .xlsx (best for Google Sheets)</button>
+        <button id="exportCsvBtn" class="btn">⬇ Export to CSV</button>
+        <button id="exportJsonBtn" class="btn">⬇ Export to JSON</button>
+        <button id="exportSummaryBtn" class="btn">📊 Export summary (XLSX)</button>
+        <button id="printBtn" class="btn">🖨 Print / Save as PDF</button>
+        <button id="resetAllBtn" class="btn danger">🗑 Reset all data</button>
+      </div>
+
+      <div class="how-to" id="howToSheets">
+        <h3>How to open in Google Sheets</h3>
+        <ol>
+          <li>Click <strong>Export to .xlsx</strong> above. The file downloads with a clean multi-sheet layout that mirrors the assessment tool.</li>
+          <li>Go to <a href="https://sheets.google.com" target="_blank" rel="noopener">sheets.google.com</a> → <kbd>File</kbd> → <kbd>Import</kbd> → <kbd>Upload</kbd>.</li>
+          <li>Select the downloaded file. Choose <strong>"Replace spreadsheet"</strong> or <strong>"Insert new sheets"</strong>.</li>
+          <li>Keep separator as <strong>Auto-detect</strong>. Click <strong>Import data</strong>.</li>
+          <li>Done — your data is now in Google Sheets and is fully editable / shareable.</li>
+        </ol>
+        <p class="tip">💡 The <strong>.xlsx</strong> export creates a workbook with one sheet per module section (CASH, IPC FLAT Section I, IPC FLAT Section II, Daily, Hospital Info) plus a Summary sheet — so reviewers can flip between sections without losing context.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>CASH / IPPS / IPC Assessment Tool · auto-saves locally · Google Sheets ready</p>
+  </footer>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", function () {
+        navigator.serviceWorker.register("service-worker.js").catch(function (err) {
+          console.warn("Service worker registration failed:", err);
+        });
+      });
+    }
+  </script>
+</body>
+</html>
