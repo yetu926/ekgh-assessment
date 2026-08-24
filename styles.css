@@ -474,3 +474,29 @@ table.assessors input { min-height: 34px; padding: 6px; font-size: 14px; }
   .card { box-shadow: none; border: 1px solid #ccc; break-inside: avoid; }
   .seg-btn { border-width: 1px; }
 }
+
+/* ---- sending to the central dashboard ------------------------------ */
+.dashboard-link {
+  margin-top: 18px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.dashboard-link h3 { margin: 0 0 6px; font-size: 1rem; color: var(--primary-dark); }
+.link-status { margin: 0 0 12px; font-size: 0.9rem; color: var(--text-muted); }
+.link-status.ok      { color: var(--green); font-weight: 600; }
+.link-status.waiting { color: var(--yellow); font-weight: 600; }
+.link-status.problem { color: var(--red); font-weight: 600; }
+.link-setup { display: none; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+.link-setup.open { display: flex; }
+.link-setup label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: var(--text-muted); }
+.link-setup input {
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.95rem;
+  background: var(--card-bg);
+  color: var(--text);
+}
+@media print { .dashboard-link { display: none; } }

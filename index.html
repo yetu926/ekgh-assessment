@@ -143,6 +143,28 @@
         <button id="resetAllBtn" class="btn danger">🗑 Reset all data</button>
       </div>
 
+      <div class="dashboard-link" id="dashboardLink">
+        <h3>Send to the central dashboard</h3>
+        <p class="link-status" id="linkStatus">Not connected yet.</p>
+
+        <div class="link-setup" id="linkSetup">
+          <p class="hint">Your supervisor gives you these two once. They stay on this phone.</p>
+          <label>Dashboard address
+            <input type="url" id="linkUrl" placeholder="https://script.google.com/macros/s/..../exec" />
+          </label>
+          <label>Access code
+            <input type="text" id="linkCode" placeholder="e.g. 7F3A9C2B10" />
+          </label>
+          <button class="btn" id="linkSaveBtn">Save</button>
+        </div>
+
+        <div class="actions">
+          <button class="btn primary" id="sendBtn">&#9729; Send this assessment</button>
+          <button class="btn" id="retryBtn">Send waiting assessments</button>
+          <button class="btn-link" id="linkEditBtn">Change address or code</button>
+        </div>
+      </div>
+
       <div class="how-to" id="howToSheets">
         <h3>How to open in Google Sheets</h3>
         <ol>

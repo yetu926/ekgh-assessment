@@ -1,5 +1,5 @@
 // Cache-first app shell so the assessment tool works fully offline in the field.
-var CACHE_NAME = "cash-ipc-tool-v3";
+var CACHE_NAME = "cash-ipc-tool-v4";
 var APP_SHELL = [
   "./",
   "./index.html",

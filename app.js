@@ -1014,6 +1014,242 @@
     downloadText(fileBaseName() + ".json", JSON.stringify(payload, null, 2), "application/json");
   }
 
+
+  // ---------------------------------------------------------------------
+  // Sending assessments to the central dashboard
+  //
+  // The address and access code are typed in once per phone and kept in
+  // localStorage, so neither ever appears in the published app. Anything
+  // that cannot be sent right now waits in an outbox and goes as soon as
+  // there is signal. Every assessment carries its own id, so a retry over
+  // a bad connection can never create a duplicate.
+  // ---------------------------------------------------------------------
+  var LINK_KEY   = "cashIppsIpcTool.link";
+  var OUTBOX_KEY = "cashIppsIpcTool.outbox";
+  var DEVICE_KEY = "cashIppsIpcTool.device";
+
+  function readStore(key, fallback) {
+    try { var raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; }
+    catch (e) { return fallback; }
+  }
+  function writeStore(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
+  }
+
+  function linkSettings() { return readStore(LINK_KEY, null); }
+  function outbox()       { return readStore(OUTBOX_KEY, []); }
+  function setOutbox(v)   { writeStore(OUTBOX_KEY, v); }
+
+  function deviceName() {
+    var d = readStore(DEVICE_KEY, null);
+    if (!d) { d = "device-" + Math.random().toString(36).slice(2, 8); writeStore(DEVICE_KEY, d); }
+    return d;
+  }
+
+  function newId() {
+    return "s-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+  }
+
+  function choiceLabel(field, value) {
+    if (!value) return "";
+    var hit = (field.choices || []).filter(function (c) { return c.value === value; })[0];
+    return hit ? hit.label : value;
+  }
+
+  function baseInfo() {
+    return {
+      date: STATE.info.date || "",
+      hospital: STATE.info.hospital || "",
+      assessor: (STATE.assessors[0] || {}).name || ""
+    };
+  }
+
+  function wrap(title, answers, extra) {
+    var link = linkSettings() || {};
+    var payload = {
+      id: newId(),
+      code: link.code || "",
+      title: title,
+      device: deviceName(),
+      submittedAt: new Date().toISOString(),
+      info: baseInfo(),
+      answers: answers
+    };
+    if (extra) { for (var k in extra) { if (extra.hasOwnProperty(k)) payload.info[k] = extra[k]; } }
+    return payload;
+  }
+
+  /** One assessment becomes one payload; the per-patient and per-opportunity
+   *  modules become one payload each, matching how the Google Forms work. */
+  function payloadsFor(moduleKey) {
+    var mod = MODULES[moduleKey];
+    var out = [];
+
+    if (mod.observationFields) {
+      observationsFor(moduleKey).forEach(function (obs) {
+        var answers = mod.observationFields.map(function (f) {
+          return { label: f.label, value: choiceLabel(f, (obs.values || {})[f.name]) };
+        });
+        out.push(wrap(mod.title, answers));
+      });
+      return out;
+    }
+
+    if (mod.patientBundle) {
+      bundleEntriesFor(moduleKey).forEach(function (entry) {
+        var answers = [];
+        (mod.patientBundle.sections || []).forEach(function (sec) {
+          var scale = sec.scale || mod.scale;
+          (sec.items || []).forEach(function (it) {
+            answers.push({ label: it.label, value: responseLabel(scale, (entry.answers || {})[it.name]) });
+          });
+        });
+        out.push(wrap(mod.title + " - patient", answers, { patient: entry.mrn || entry.room || "" }));
+      });
+    }
+
+    if (mod.sections && mod.sections.length) {
+      var answers2 = [];
+      var stored = answersFor(moduleKey) || {};
+      mod.sections.forEach(function (sec) {
+        var scale = sec.scale || mod.scale;
+        (sec.items || []).forEach(function (it) {
+          answers2.push({ label: it.label, value: responseLabel(scale, stored[it.name]) });
+        });
+      });
+      out.push(wrap(mod.title, answers2));
+    }
+
+    return out;
+  }
+
+  function setLinkStatus(text, cls) {
+    var el = document.getElementById("linkStatus");
+    if (!el) return;
+    el.textContent = text;
+    el.className = "link-status" + (cls ? " " + cls : "");
+  }
+
+  function refreshLinkStatus() {
+    var link = linkSettings();
+    var waiting = outbox().length;
+    if (!link || !link.url) {
+      setLinkStatus("Not connected yet. Enter the address and code below.", "problem");
+    } else if (waiting) {
+      setLinkStatus(waiting + " assessment(s) waiting to be sent. They go automatically once you have signal.", "waiting");
+    } else {
+      setLinkStatus("Connected. Nothing waiting to be sent.", "ok");
+    }
+  }
+
+  function queue(payloads) {
+    var list = outbox().concat(payloads);
+    setOutbox(list);
+    refreshLinkStatus();
+  }
+
+  function sendOne(link, payload) {
+    payload.code = link.code || "";
+    return fetch(link.url, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(payload)
+    }).then(function (res) { return res.text(); });
+  }
+
+  /** Walks the outbox one at a time. Anything that fails stays put. */
+  function flushOutbox(announce) {
+    var link = linkSettings();
+    var list = outbox();
+    if (!link || !link.url || !list.length) { refreshLinkStatus(); return Promise.resolve(); }
+
+    setLinkStatus("Sending " + list.length + " assessment(s)...", "waiting");
+
+    var remaining = list.slice();
+    var sentCount = 0;
+    var rejected = null;
+
+    function step() {
+      if (!remaining.length) return Promise.resolve();
+      var payload = remaining[0];
+      return sendOne(link, payload).then(function (text) {
+        if (/wrong access code/i.test(text)) { rejected = "code"; return; }
+        remaining.shift();
+        sentCount++;
+        setOutbox(remaining);
+        return step();
+      });
+    }
+
+    return step().then(function () {
+      setOutbox(remaining);
+      if (rejected === "code") {
+        setLinkStatus("The access code was refused. Check it with your supervisor.", "problem");
+      } else if (announce && sentCount) {
+        setLinkStatus("Sent " + sentCount + " assessment(s) to the dashboard.", "ok");
+      } else {
+        refreshLinkStatus();
+      }
+    }).catch(function () {
+      setOutbox(remaining);
+      setLinkStatus(remaining.length + " assessment(s) still waiting - no connection. They will go automatically.", "waiting");
+    });
+  }
+
+  function wireDashboardLink() {
+    var setup    = document.getElementById("linkSetup");
+    var urlInput = document.getElementById("linkUrl");
+    var codeIn   = document.getElementById("linkCode");
+    var saveBtn  = document.getElementById("linkSaveBtn");
+    var sendBtn  = document.getElementById("sendBtn");
+    var retryBtn = document.getElementById("retryBtn");
+    var editBtn  = document.getElementById("linkEditBtn");
+    if (!setup || !sendBtn) return;
+
+    var link = linkSettings();
+    if (link) { urlInput.value = link.url || ""; codeIn.value = link.code || ""; }
+    else { setup.classList.add("open"); }
+
+    if (editBtn) editBtn.addEventListener("click", function () { setup.classList.toggle("open"); });
+
+    saveBtn.addEventListener("click", function () {
+      var url = (urlInput.value || "").trim();
+      var code = (codeIn.value || "").trim();
+      if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(url)) {
+        setLinkStatus("That address does not look right. It should end in /exec.", "problem");
+        return;
+      }
+      if (!code) { setLinkStatus("Enter the access code as well.", "problem"); return; }
+      writeStore(LINK_KEY, { url: url, code: code });
+      setup.classList.remove("open");
+      setLinkStatus("Saved. This phone can now send assessments.", "ok");
+      flushOutbox(true);
+    });
+
+    sendBtn.addEventListener("click", function () {
+      var moduleKey = STATE.activeModule;
+      var payloads = payloadsFor(moduleKey);
+      if (!payloads.length) {
+        setLinkStatus("Nothing to send in this module yet.", "problem");
+        return;
+      }
+      if (!linkSettings()) {
+        queue(payloads);
+        setup.classList.add("open");
+        setLinkStatus("Saved on this phone. Enter the address and code to send it.", "waiting");
+        return;
+      }
+      queue(payloads);
+      flushOutbox(true);
+    });
+
+    retryBtn.addEventListener("click", function () { flushOutbox(true); });
+
+    window.addEventListener("online", function () { flushOutbox(false); });
+    refreshLinkStatus();
+    flushOutbox(false);
+  }
+
   function wireExportButtons() {
     var xlsxBtn = document.getElementById("exportXlsxBtn");
     var csvBtn = document.getElementById("exportCsvBtn");
@@ -1025,6 +1261,7 @@
     if (jsonBtn) jsonBtn.addEventListener("click", exportJson);
     if (summaryBtn) summaryBtn.addEventListener("click", exportSummaryXlsx);
     if (printBtn) printBtn.addEventListener("click", function () { window.print(); });
+    wireDashboardLink();
   }
 
   // ---------------------------------------------------------------------
