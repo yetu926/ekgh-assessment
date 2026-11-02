@@ -1,5 +1,9 @@
 # n8n workflow — assessment intake
 
+There is a second workflow in this folder: the psychiatry follow-up bot,
+documented in `README-psychiatry-followup.md`. The two are independent —
+they share only the Google credential.
+
 `eka-kotebe-assessment-intake.json` is the server-side half of the toolkit.
 The PWA stays offline-first and unchanged: an assessor still taps
 **Export to JSON** and drops the file into a shared Google Drive folder.
