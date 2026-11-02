@@ -24,6 +24,12 @@ Telegram message from a patient
             └─ anything else    → AI assistant → reply → log
 ```
 
+Two companion files sit beside this one:
+
+- `followup-setup-walkthrough.md` — the ordered checklist for getting it
+  running and tested against your own Telegram account.
+- `followup-amharic-draft.md` — Amharic wording awaiting clinician review.
+
 ## Read this before you activate it
 
 This is a reminder-and-triage tool, not a treatment tool, and the whole
@@ -41,8 +47,9 @@ design depends on that staying true.
   while `consent` and `active` are both `YES`, and `STOP` sets `active` to
   `NO` on the next message, before any other handling.
 - **It never enrols anyone.** A chat id that is not already on the `Patients`
-  tab gets one sentence pointing at the clinic, and its message is not logged
-  and not sent to the model.
+  tab gets one sentence pointing at the clinic. The id and Telegram display
+  name are parked on the `Pending` tab so staff can enrol them properly after
+  taking consent; what they wrote is not stored and never reaches the model.
 
 Two things are your responsibility and the workflow cannot do them for you:
 
@@ -76,7 +83,7 @@ the bot only ever sees direct messages addressed to it.
 | Credential | Used by |
 | --- | --- |
 | `Telegram psychiatry bot` | trigger + 8 send nodes |
-| `Google Sheets account` | 8 sheet nodes |
+| `Google Sheets account` | 9 sheet nodes |
 | `Gmail account` | clinician alert e-mail |
 | `Anthropic account` | the chat model |
 
@@ -87,19 +94,22 @@ here too.
 ### 3. Spreadsheet
 
 Create one spreadsheet with four tabs and replace
-`YOUR_FOLLOWUP_SPREADSHEET_ID` in all eight Sheets nodes.
+`YOUR_FOLLOWUP_SPREADSHEET_ID` in all nine Sheets nodes.
 
 | Tab | Headers |
 | --- | --- |
 | `Patients` | import `followup-patients-headers.csv` |
+| `Pending` | import `followup-pending-headers.csv` |
 | `Outbound` | import `followup-outbound-headers.csv` |
 | `Responses` | import `followup-responses-headers.csv` |
 | `Alerts` | import `followup-alerts-headers.csv` |
 
-**Format `telegram_chat_id`, `clinician_chat_id` and `timestamp` as plain
-text** (Format → Number → Plain text) before you put any data in. Sheets
-otherwise turns a chat id into a rounded number and a timestamp into a date
-cell, and both lookups then miss.
+**Format every chat id and timestamp column as plain text** (Format →
+Number → Plain text) before you put any data in: `telegram_chat_id` and
+`clinician_chat_id` on `Patients`, `chat_id` and `last_seen` on `Pending`,
+`chat_id` and `timestamp` on the other three. Sheets otherwise turns a chat
+id into a rounded number and a timestamp into a date cell, and both lookups
+then miss.
 
 ### 4. The `Patients` tab
 
@@ -123,10 +133,17 @@ One row per enrolled patient.
 | `checkin_weekday` | `Mon` … `Sun`, or blank for no weekly check-in |
 | `notes` | yours |
 
-**Enrolment** is deliberately manual. At the visit, take consent, have the
-patient message the bot once, then read their chat id out of the trigger's
-last execution (or `Outbound` once they are live) and paste it into the row
-with `consent = YES`. Until that row exists they get the not-registered reply.
+**Enrolment** is deliberately manual, and the `Pending` tab is what makes it
+quick. At the visit, take consent and have the patient message the bot once.
+They get the not-registered reply, and their chat id, Telegram name and
+`@username` appear on `Pending`. Copy the id into a new `Patients` row with
+`consent = YES`, and mark the `Pending` row `enrolled`.
+
+`Pending` is keyed on chat id, so a stranger who messages repeatedly updates
+one row rather than filling the tab. Nothing on it is a patient record — it
+holds no message text — but it is still a list of people who contacted a
+psychiatry service, so keep it as restricted as the rest of the sheet and
+clear out the rows you have dealt with.
 
 ### 5. Alert routing
 
@@ -194,6 +211,11 @@ patients' languages review and extend them** before you go live, including the
 phrasings your patients actually use. Terms are matched case-insensitively as
 substrings, so short and common beats long and precise.
 
+`followup-amharic-draft.md` holds a full draft — the four questions, the crisis
+reply, every reminder and an extended keyword list — written to be reviewed,
+not pasted. It is not wired in, and will not be until a native-speaking
+clinician signs it off.
+
 The crisis reply, the not-registered reply and the system prompt are still
 English-only; translate them in place if your patients need that.
 
@@ -217,8 +239,9 @@ show it, pick another from the node's dropdown — nothing else depends on it.
   `checkin_start`, so you can tell at a glance whether reminders are landing.
 - `Alerts` has an empty `acknowledged_by` column. Nothing writes to it; it is
   there for whoever reviews the tab to sign off that the patient was reached.
-- An unknown sender, an opt-out and a canned acknowledgement are not logged.
-  Crisis messages, check-in answers and model conversations are.
+- An opt-out and a canned acknowledgement are not logged. Crisis messages,
+  check-in answers and model conversations are. An unknown sender has their
+  chat id noted on `Pending`, but not what they wrote.
 - A patient who answers a check-in question hours or days late still has their
   answer accepted, as long as it is the same calendar day the check-in
   started. After midnight the run lapses — by design, a mood answer about the

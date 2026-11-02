@@ -157,7 +157,7 @@
     },
     {
       "parameters": {
-        "content": "## Inbound — whatever the patient sends\n\nEvery message is checked for crisis wording **first**, before any scoring and before the model ever sees it. Only a message that is neither a crisis nor an answer to an open check-in reaches the AI assistant, and that assistant is told in its system prompt that it is not a clinician.\n\nA chat id that is not on the `Patients` tab gets one fixed sentence and nothing else — the bot never enrols anybody by itself.",
+        "content": "## Inbound — whatever the patient sends\n\nEvery message is checked for crisis wording **first**, before any scoring and before the model ever sees it. Only a message that is neither a crisis nor an answer to an open check-in reaches the AI assistant, and that assistant is told in its system prompt that it is not a clinician.\n\nA chat id that is not on the `Patients` tab gets one fixed sentence, and the id is parked on the `Pending` tab so staff can enrol them after taking consent — what they wrote is never stored, and the bot never enrols anybody by itself.",
         "height": 340,
         "width": 520,
         "color": 7
@@ -197,7 +197,7 @@
     },
     {
       "parameters": {
-        "jsCode": "\nconst u   = $json;\nconst msg = u.message || u.edited_message || {};\nreturn [{ json: {\n  chat_id:    String(msg.chat?.id ?? ''),\n  from_name:  msg.from?.first_name || '',\n  text:       String(msg.text || '').trim(),\n  received_at: $now.toISO(),\n  message_id: msg.message_id || null,\n} }];\n"
+        "jsCode": "\nconst u   = $json;\nconst msg = u.message || u.edited_message || {};\nreturn [{ json: {\n  chat_id:    String(msg.chat?.id ?? ''),\n  from_name:  msg.from?.first_name || '',\n  username:   msg.from?.username ? '@' + msg.from.username : '',\n  text:       String(msg.text || '').trim(),\n  received_at: $now.toISO(),\n  message_id: msg.message_id || null,\n} }];\n"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -781,6 +781,56 @@
     },
     {
       "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_FOLLOWUP_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Pending",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chat_id": "={{ $('Normalise update').item.json.chat_id }}",
+            "telegram_name": "={{ $('Normalise update').item.json.from_name }}",
+            "username": "={{ $('Normalise update').item.json.username }}",
+            "last_seen": "={{ $('Normalise update').item.json.received_at }}",
+            "status": ""
+          },
+          "matchingColumns": [
+            "chat_id"
+          ],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "handlingExtraData": "insertInNewColumn"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        880,
+        700
+      ],
+      "id": "927478a6-356b-58ed-ab18-eaea765973ae",
+      "name": "Park chat id for enrolment",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "Chat id and display name only - never what they wrote"
+    },
+    {
+      "parameters": {
         "content": "## The assistant\n\nOnly reached by a message that is not a crisis, not an answer to an open check-in and not a one-word acknowledgement. Its system prompt is the guardrail: no diagnosis, no medication advice, no pretending a person is on the other end — anything clinical is handed back to the clinic.\n\nSwap the model if you like; the Anthropic credential is the only thing it needs.",
         "height": 300,
         "width": 460,
@@ -1211,6 +1261,17 @@
         [
           {
             "node": "Confirm opt-out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply: not registered": {
+      "main": [
+        [
+          {
+            "node": "Park chat id for enrolment",
             "type": "main",
             "index": 0
           }
