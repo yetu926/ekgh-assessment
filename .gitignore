@@ -13,3 +13,8 @@
 !icons/**
 !n8n/
 !n8n/**
+
+# Filled-in copies hold a real spreadsheet id, phone number and e-mail.
+# This repository is public — these must never be committed.
+n8n/*-filled.json
+n8n/TEST-ROWS.csv
