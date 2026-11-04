@@ -1,0 +1,1 @@
+created_at,appointment_id,mrn,patient_name,phone,clinic_code,clinic_name,reason,priority,attempts,held_slot,assigned_to,call_outcome,new_appointment_date,new_appointment_time,closed_at

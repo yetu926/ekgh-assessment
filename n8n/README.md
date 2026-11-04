@@ -1,8 +1,15 @@
 # n8n workflow — assessment intake
 
-There is a second workflow in this folder: the psychiatry follow-up bot,
-documented in `README-psychiatry-followup.md`. The two are independent —
-they share only the Google credential.
+There are three workflows in this folder, independent of each other and
+sharing only the Google credential:
+
+| Workflow | Does | Setup |
+| --- | --- | --- |
+| `eka-kotebe-assessment-intake.json` | scores dropped IPC assessment exports, files them, alerts on RED | below |
+| `eka-kotebe-psychiatry-followup.json` | between-visits reminders and triage for psychiatry patients | `README-psychiatry-followup.md` |
+| `eka-kotebe-opd-appointments.json` | OPD appointment reminders, no-show rebooking, health education referral, call centre queue | `README-opd-appointments.md` |
+
+The rest of this file is the assessment intake workflow.
 
 `eka-kotebe-assessment-intake.json` is the server-side half of the toolkit.
 The PWA stays offline-first and unchanged: an assessor still taps
