@@ -1,0 +1,1 @@
+appointment_id,mrn,patient_name,phone,telegram_chat_id,channel,language,consent,clinic_code,provider,visit_type,appointment_date,appointment_time,status,reminder_sent,no_show_attempts,rebooked_to,rebooking_sent,health_ed_sent,registered_by,notes

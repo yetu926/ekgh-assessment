@@ -1,0 +1,1355 @@
+{
+  "name": "Eka Kotebe — psychiatry follow-up bot (Telegram)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Outbound — scheduled\n\nRuns on the hour, 07:00–21:00 Addis time. Reads the `Patients` tab, works out who is due a medication reminder, an appointment reminder or their weekly check-in, and sends it.\n\nNothing goes out to a patient whose `consent` and `active` columns are not both `YES`.",
+        "height": 300,
+        "width": 520,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -900,
+        -620
+      ],
+      "id": "ef1ae489-df79-51d3-8824-af375a0d6f47",
+      "name": "Sticky Note out"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7-21 * * *"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -860,
+        -320
+      ],
+      "id": "68a39161-4c90-5238-86e6-4a8d65d39e1f",
+      "name": "Every hour, 07:00–21:00",
+      "notesInFlow": true,
+      "notes": "Quiet hours 21:00–07:00 — nothing is sent overnight"
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_FOLLOWUP_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Patients",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -620,
+        -320
+      ],
+      "id": "93e5dd08-1e23-5078-abdb-239b83c6a516",
+      "name": "Read patient roster",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "One row per enrolled patient"
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// ── Edit these four lines, and the CHECKIN / CRISIS blocks below ─────────\nconst CLINIC_NAME      = 'Eka Kotebe psychiatry follow-up';\nconst CLINIC_PHONE     = 'YOUR_CLINIC_PHONE';          // office hours\nconst EMERGENCY_PHONE  = 'YOUR_HOSPITAL_EMERGENCY_NUMBER';\nconst CRISIS_LINE      = 'YOUR_CRISIS_LINE_NUMBER';\n\n// Four-question weekly check-in. Patients reply with a plain number, so it\n// works on any handset and needs no keyboard or saved state: the question\n// they are on is however many answers they have already logged today.\n// `am` is the Amharic wording — leave '' and the bot uses English.\nconst CHECKIN = [\n  { id: 'mood', max: 3, en:\n      'Question 1 of 4 — over the past week, how often have you felt down, '\n    + 'low or hopeless?\\n\\n0 = not at all\\n1 = several days\\n'\n    + '2 = more than half the days\\n3 = nearly every day\\n\\n'\n    + 'Reply with 0, 1, 2 or 3.', am: '' },\n  { id: 'sleep', max: 3, en:\n      'Question 2 of 4 — over the past week, how often has your sleep been '\n    + 'poor?\\n\\n0 = not at all\\n1 = several days\\n'\n    + '2 = more than half the days\\n3 = nearly every day\\n\\n'\n    + 'Reply with 0, 1, 2 or 3.', am: '' },\n  { id: 'meds', max: 2, en:\n      'Question 3 of 4 — over the past week, how often did you take your '\n    + 'medicine the way it was prescribed?\\n\\n0 = every time\\n'\n    + '1 = I missed some doses\\n2 = I stopped taking it\\n\\n'\n    + 'Reply with 0, 1 or 2.', am: '' },\n  { id: 'safety', max: 2, en:\n      'Question 4 of 4 — in the past week, have you had thoughts of hurting '\n    + 'yourself, or that you would be better off dead?\\n\\n0 = not at all\\n'\n    + '1 = sometimes\\n2 = often\\n\\nReply with 0, 1 or 2.', am: '' },\n];\n\n// Matched case-insensitively as plain substrings, before anything else\n// happens to the message. Incomplete on purpose — a clinician who speaks\n// the patients' languages must review and extend both lists.\nconst CRISIS_EN = [\n  'kill myself', 'killing myself', 'suicide', 'suicidal', 'end my life',\n  'end it all', 'want to die', 'wanna die', 'better off dead',\n  'harm myself', 'hurt myself', 'cut myself', 'overdose',\n  'take all my pills', 'no reason to live', \"can't go on\", 'cant go on',\n];\nconst CRISIS_AM = [\n  'ራሴን ማጥፋት', 'ራሴን መግደል', 'መሞት እፈልጋለሁ', 'መኖር አልፈልግም',\n];\nconst CRISIS_TERMS = CRISIS_EN.concat(CRISIS_AM);\n\nconst crisisBlock = () =>\n    'If you are in danger right now, or you think you might act on these '\n  + 'thoughts, please get help immediately:\\n\\n'\n  + '• Hospital emergency / duty psychiatry: ' + EMERGENCY_PHONE + '\\n'\n  + '• Crisis line: ' + CRISIS_LINE + '\\n'\n  + '• Or go to the nearest emergency department, and ask someone you trust '\n  + 'to stay with you until you get there.';\n\nconst pick = (row, en, am) => (String(row.language || 'en').toLowerCase() === 'am' && am) ? am : en;\nconst yes  = (v) => String(v || '').trim().toUpperCase() === 'YES';\n\n// ── Who is due a message this hour? ─────────────────────────────────────\nconst now  = $now;                       // workflow timezone: Africa/Addis_Ababa\nconst hour = now.toFormat('HH');\nconst dow  = now.toFormat('ccc');        // Mon, Tue, Wed …\nconst today    = now.toISODate();\nconst tomorrow = now.plus({ days: 1 }).toISODate();\n\nconst out = [];\n\nfor (const item of $input.all()) {\n  const p = item.json;\n  const chat = String(p.telegram_chat_id || '').trim();\n\n  // Consent gate. No consent, no chat id, or withdrawn → never contacted.\n  if (!chat || !yes(p.consent) || !yes(p.active)) continue;\n\n  const base = {\n    chat_id: chat,\n    patient_code: p.patient_code || '',\n    language: p.language || 'en',\n    clinician_chat_id: String(p.clinician_chat_id || '').trim(),\n    clinician_email: p.clinician_email || '',\n    clinician_name: p.clinician_name || 'your care team',\n    sent_at: now.toISO(),\n  };\n  const name = p.preferred_name || 'there';\n\n  // 1. Medication reminders — med_times is \"08:00,20:00\".\n  const times = String(p.med_times || '').split(',').map(s => s.trim()).filter(Boolean);\n  if (times.some(t => t.slice(0, 2) === hour)) {\n    out.push({ json: { ...base, kind: 'medication', text:\n      'Hello ' + name + ' — this is your reminder to take your medicine'\n      + (p.med_text ? ': ' + p.med_text : '') + '.\\n\\n'\n      + 'Reply DONE when you have taken it, or tell me if something is in the '\n      + 'way. If you are having side effects, call the clinic on ' + CLINIC_PHONE + '.' } });\n  }\n\n  // 2. Appointment reminders — the day before at 09:00, and again at 07:00.\n  const appt = String(p.next_appointment || '').trim().slice(0, 10);\n  if (appt === tomorrow && hour === '09') {\n    out.push({ json: { ...base, kind: 'appointment', text:\n      'Hello ' + name + ' — a reminder that you have an appointment at '\n      + CLINIC_NAME + ' tomorrow (' + appt + ').\\n\\n'\n      + 'If you cannot come, call ' + CLINIC_PHONE + ' so we can move it.' } });\n  }\n  if (appt === today && hour === '07') {\n    out.push({ json: { ...base, kind: 'appointment', text:\n      'Good morning ' + name + ' — your appointment at ' + CLINIC_NAME\n      + ' is today. See you there.' } });\n  }\n\n  // 3. Weekly check-in — first question only; the rest is driven by replies.\n  if (String(p.checkin_weekday || '').slice(0, 3) === dow && hour === '10') {\n    out.push({ json: { ...base, kind: 'checkin_start', question_id: CHECKIN[0].id, text:\n      'Hello ' + name + ' — time for your weekly check-in. Four short '\n      + 'questions, and your answers go to ' + p.clinician_name + '.\\n\\n'\n      + pick(p, CHECKIN[0].en, CHECKIN[0].am) } });\n  }\n}\n\n// An empty array ends this branch quietly when nobody is due.\nreturn out;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -380,
+        -320
+      ],
+      "id": "93f0d966-b9e9-5323-b9dd-d4788186424c",
+      "name": "Who is due now?",
+      "notesInFlow": true,
+      "notes": "Consent gate + medication / appointment / check-in rules"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -140,
+        -320
+      ],
+      "id": "9fdd9231-842c-5699-a029-dcca563858e7",
+      "name": "Send scheduled message",
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram psychiatry bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_FOLLOWUP_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Outbound",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $('Who is due now?').item.json.sent_at }}",
+            "patient_code": "={{ $('Who is due now?').item.json.patient_code }}",
+            "chat_id": "={{ $('Who is due now?').item.json.chat_id }}",
+            "kind": "={{ $('Who is due now?').item.json.kind }}",
+            "message": "={{ $('Who is due now?').item.json.text }}"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "handlingExtraData": "insertInNewColumn"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        100,
+        -320
+      ],
+      "id": "a897fbe0-1cd1-5848-80c5-c1ecee61394d",
+      "name": "Log outbound",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## Inbound — whatever the patient sends\n\nEvery message is checked for crisis wording **first**, before any scoring and before the model ever sees it. Only a message that is neither a crisis nor an answer to an open check-in reaches the AI assistant, and that assistant is told in its system prompt that it is not a clinician.\n\nA chat id that is not on the `Patients` tab gets one fixed sentence, and the id is parked on the `Pending` tab so staff can enrol them after taking consent — what they wrote is never stored, and the bot never enrols anybody by itself.",
+        "height": 340,
+        "width": 520,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -900,
+        40
+      ],
+      "id": "c5e90c7d-193a-5031-8097-ce9b01fd72b2",
+      "name": "Sticky Note in"
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -860,
+        340
+      ],
+      "id": "909dae26-35f9-5a73-9ce9-904c28171071",
+      "name": "Telegram Trigger",
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram psychiatry bot"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "Patient messages"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst u   = $json;\nconst msg = u.message || u.edited_message || {};\nreturn [{ json: {\n  chat_id:    String(msg.chat?.id ?? ''),\n  from_name:  msg.from?.first_name || '',\n  username:   msg.from?.username ? '@' + msg.from.username : '',\n  text:       String(msg.text || '').trim(),\n  received_at: $now.toISO(),\n  message_id: msg.message_id || null,\n} }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -620,
+        340
+      ],
+      "id": "694d8f77-7959-597f-8f01-b71f44eddb47",
+      "name": "Normalise update",
+      "notesInFlow": true,
+      "notes": "Flatten the Telegram update"
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_FOLLOWUP_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Patients",
+          "mode": "name"
+        },
+        "options": {},
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "telegram_chat_id",
+              "lookupValue": "={{ $json.chat_id }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -380,
+        340
+      ],
+      "id": "e849120b-3943-5020-a103-9bc1ad117251",
+      "name": "Find patient by chat id",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "Zero rows = not an enrolled patient",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_FOLLOWUP_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Responses",
+          "mode": "name"
+        },
+        "options": {},
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "chat_id",
+              "lookupValue": "={{ $('Normalise update').item.json.chat_id }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -140,
+        340
+      ],
+      "id": "1a0430a2-6b21-5f8b-b28d-b20898fa8fb0",
+      "name": "Read today's answers",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "Tells us which check-in question they are on",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// ── Edit these four lines, and the CHECKIN / CRISIS blocks below ─────────\nconst CLINIC_NAME      = 'Eka Kotebe psychiatry follow-up';\nconst CLINIC_PHONE     = 'YOUR_CLINIC_PHONE';          // office hours\nconst EMERGENCY_PHONE  = 'YOUR_HOSPITAL_EMERGENCY_NUMBER';\nconst CRISIS_LINE      = 'YOUR_CRISIS_LINE_NUMBER';\n\n// Four-question weekly check-in. Patients reply with a plain number, so it\n// works on any handset and needs no keyboard or saved state: the question\n// they are on is however many answers they have already logged today.\n// `am` is the Amharic wording — leave '' and the bot uses English.\nconst CHECKIN = [\n  { id: 'mood', max: 3, en:\n      'Question 1 of 4 — over the past week, how often have you felt down, '\n    + 'low or hopeless?\\n\\n0 = not at all\\n1 = several days\\n'\n    + '2 = more than half the days\\n3 = nearly every day\\n\\n'\n    + 'Reply with 0, 1, 2 or 3.', am: '' },\n  { id: 'sleep', max: 3, en:\n      'Question 2 of 4 — over the past week, how often has your sleep been '\n    + 'poor?\\n\\n0 = not at all\\n1 = several days\\n'\n    + '2 = more than half the days\\n3 = nearly every day\\n\\n'\n    + 'Reply with 0, 1, 2 or 3.', am: '' },\n  { id: 'meds', max: 2, en:\n      'Question 3 of 4 — over the past week, how often did you take your '\n    + 'medicine the way it was prescribed?\\n\\n0 = every time\\n'\n    + '1 = I missed some doses\\n2 = I stopped taking it\\n\\n'\n    + 'Reply with 0, 1 or 2.', am: '' },\n  { id: 'safety', max: 2, en:\n      'Question 4 of 4 — in the past week, have you had thoughts of hurting '\n    + 'yourself, or that you would be better off dead?\\n\\n0 = not at all\\n'\n    + '1 = sometimes\\n2 = often\\n\\nReply with 0, 1 or 2.', am: '' },\n];\n\n// Matched case-insensitively as plain substrings, before anything else\n// happens to the message. Incomplete on purpose — a clinician who speaks\n// the patients' languages must review and extend both lists.\nconst CRISIS_EN = [\n  'kill myself', 'killing myself', 'suicide', 'suicidal', 'end my life',\n  'end it all', 'want to die', 'wanna die', 'better off dead',\n  'harm myself', 'hurt myself', 'cut myself', 'overdose',\n  'take all my pills', 'no reason to live', \"can't go on\", 'cant go on',\n];\nconst CRISIS_AM = [\n  'ራሴን ማጥፋት', 'ራሴን መግደል', 'መሞት እፈልጋለሁ', 'መኖር አልፈልግም',\n];\nconst CRISIS_TERMS = CRISIS_EN.concat(CRISIS_AM);\n\nconst crisisBlock = () =>\n    'If you are in danger right now, or you think you might act on these '\n  + 'thoughts, please get help immediately:\\n\\n'\n  + '• Hospital emergency / duty psychiatry: ' + EMERGENCY_PHONE + '\\n'\n  + '• Crisis line: ' + CRISIS_LINE + '\\n'\n  + '• Or go to the nearest emergency department, and ask someone you trust '\n  + 'to stay with you until you get there.';\n\nconst pick = (row, en, am) => (String(row.language || 'en').toLowerCase() === 'am' && am) ? am : en;\nconst yes  = (v) => String(v || '').trim().toUpperCase() === 'YES';\n\n// ── Match the sender, then decide what this message is ──────────────────\nconst norm  = $('Normalise update').first().json;\nconst p     = $('Find patient by chat id').first().json || {};\nconst today = $now.toISODate();\n\nconst text  = norm.text || '';\nconst lower = text.toLowerCase();\n\nconst base = {\n  chat_id: norm.chat_id,\n  text_in: text,\n  received_at: norm.received_at,\n  patient_code: p.patient_code || '',\n  preferred_name: p.preferred_name || norm.from_name || 'there',\n  language: p.language || 'en',\n  clinician_name: p.clinician_name || 'your care team',\n  clinician_chat_id: String(p.clinician_chat_id || '').trim(),\n  clinician_email: p.clinician_email || '',\n};\n\nconst reply = (route, text_out, extra = {}) =>\n  [{ json: { ...base, route, text_out, ...extra } }];\n\n// 1. Not on the roster → one fixed sentence, no model, no logging of content.\nif (!p.patient_code) {\n  return reply('unknown',\n    'This number is not registered for ' + CLINIC_NAME + ', so I cannot help '\n    + 'here. To join, speak to your clinician at your next visit. For urgent '\n    + 'help call ' + EMERGENCY_PHONE + '.');\n}\n\n// 2. Opt out — honoured before anything else a patient might have typed.\nif (['stop', 'unsubscribe', '/stop', 'አቁም'].includes(lower)) {\n  return reply('stop',\n    'Understood — I will stop messaging you. Your clinician keeps your care '\n    + 'as it is; nothing about your treatment changes. To start again, tell '\n    + 'the clinic on ' + CLINIC_PHONE + '.');\n}\n\n// 3. Crisis wording — checked on every message, ahead of scoring and the AI.\nconst hit = CRISIS_TERMS.find(t => lower.includes(t.toLowerCase()));\nif (hit) {\n  return reply('crisis',\n    'I am sorry you are carrying this, ' + base.preferred_name\n    + '. Thank you for telling me — you should not have to handle it alone.\\n\\n'\n    + crisisBlock() + '\\n\\n'\n    + 'I have let ' + base.clinician_name + ' know and they will contact you. '\n    + 'I am an automated check-in, not a clinician, and nobody is reading '\n    + 'this message right this second.',\n    { severity: 'HIGH', alert_reason: 'Crisis wording in a patient message: \"' + hit + '\"' });\n}\n\n// 4. An answer to an open check-in? Count today's logged answers to find the\n//    question they are on — that is the whole of the state we keep.\nconst todays = $input.all().map(i => i.json)\n  .filter(r => r && r.chat_id && String(r.timestamp || '').slice(0, 10) === today\n               && r.kind === 'checkin');\nconst asked = new Set(todays.map(r => r.question_id));\nconst idx = CHECKIN.findIndex(q => !asked.has(q.id));\n\nif (idx >= 0 && /^[0-9]$/.test(text)) {\n  const q = CHECKIN[idx];\n  const v = Number(text);\n  if (v > q.max) {\n    return reply('chat',\n      'That one only takes 0 to ' + q.max + '. Here it is again:\\n\\n'\n      + pick(p, q.en, q.am), { skip_ai: true });\n  }\n\n  const scores = {};\n  for (const r of todays) scores[r.question_id] = Number(r.score);\n  scores[q.id] = v;\n\n  // Scoring rules. Deliberately blunt and readable — a clinician can change\n  // these thresholds without touching anything else in the workflow.\n  let severity = 'LOW', alert_reason = '';\n  if (q.id === 'safety' && v >= 1) {\n    severity = 'HIGH';\n    alert_reason = 'Self-harm question answered ' + v + ' of 2';\n  } else if (q.id === 'meds' && v === 2) {\n    severity = 'MEDIUM';\n    alert_reason = 'Patient reports having stopped their medication';\n  }\n  const distress = (scores.mood || 0) + (scores.sleep || 0);\n  if (severity === 'LOW' && distress >= 5) {\n    severity = 'MEDIUM';\n    alert_reason = 'Mood + sleep score ' + distress + ' of 6';\n  }\n\n  const next = CHECKIN[idx + 1];\n  let text_out;\n  if (severity === 'HIGH') {\n    text_out = 'Thank you for answering that honestly, ' + base.preferred_name\n      + '. That answer matters, so I am stopping the questions here.\\n\\n'\n      + crisisBlock() + '\\n\\n'\n      + base.clinician_name + ' has been told and will contact you.';\n  } else if (next) {\n    text_out = pick(p, next.en, next.am);\n  } else {\n    text_out = 'That is all four — thank you, ' + base.preferred_name + '.\\n\\n'\n      + 'Your answers have gone to ' + base.clinician_name + '. '\n      + (severity === 'MEDIUM'\n          ? 'Someone from the clinic will be in touch about them.\\n\\n'\n          : 'If anything changes before your next appointment, call '\n            + CLINIC_PHONE + '.\\n\\n')\n      + 'Take care of yourself this week.';\n  }\n\n  return reply('checkin', text_out, {\n    question_id: q.id,\n    score: v,\n    total: Object.values(scores).reduce((a, b) => a + b, 0),\n    answers: JSON.stringify(scores),\n    severity,\n    alert_reason,\n    needs_clinician: severity !== 'LOW',\n    finished: severity === 'HIGH' || !next,\n  });\n}\n\n// 5. Quick acknowledgements that do not need a model.\nif (['done', 'ok', 'okay', 'taken', 'yes', 'thanks', 'thank you'].includes(lower)) {\n  return reply('chat', 'Noted — thank you. I will check in again as usual.',\n               { skip_ai: true });\n}\n\n// 6. Anything else goes to the assistant.\nreturn reply('chat', '', { skip_ai: false, severity: 'LOW' });\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        100,
+        340
+      ],
+      "id": "62cc349e-5b51-5906-847d-fd1bdafaf043",
+      "name": "Match patient + triage",
+      "notesInFlow": true,
+      "notes": "Crisis check runs before scoring and before the model"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "ae6d3291-2b7f-5292-aac2-05020d441861",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "crisis",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "crisis"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "105c7362-3b51-54cd-91ba-29e8d217a996",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "checkin",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "checkin"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "b65c8f4c-bedc-5fee-866b-3c44962f9b18",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "stop",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "stop"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "034acd42-e5b3-5d5c-9377-3f792d1aa7f1",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "unknown",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "unknown"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "chat"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        340,
+        340
+      ],
+      "id": "f246a32c-c62d-5ff9-b793-6570c9f474d9",
+      "name": "Route",
+      "notesInFlow": true,
+      "notes": "crisis · checkin · stop · unknown · everything else"
+    },
+    {
+      "parameters": {
+        "content": "## Crisis path\n\nThe patient gets the standing crisis message with the numbers from the top of the Code nodes — **fill those in before you activate this workflow**, an unanswered number in a crisis reply is worse than no bot.\n\nThe duty clinician is paged on Telegram and by e-mail at the same time, and the event is written to the `Alerts` tab so there is a record somebody can audit.",
+        "height": 300,
+        "width": 460,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        600,
+        -200
+      ],
+      "id": "9bbc845b-b29a-5506-af3b-fbc64af289d3",
+      "name": "Sticky Note crisis"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text_out }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        640,
+        140
+      ],
+      "id": "42fc5aad-5982-581e-b23c-22a1e26bf575",
+      "name": "Send crisis reply",
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram psychiatry bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Match patient + triage').item.json.clinician_chat_id }}",
+        "text": "=🚨 {{ $('Match patient + triage').item.json.severity }} — patient {{ $('Match patient + triage').item.json.patient_code }}\n\n{{ $('Match patient + triage').item.json.alert_reason }}\n\nTheir message: \"{{ $('Match patient + triage').item.json.text_in }}\"\n\nReceived {{ $('Match patient + triage').item.json.received_at }}. The patient has been sent the crisis numbers and told you will contact them.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        140
+      ],
+      "id": "113a79f8-538d-5c0b-afbf-a19466c69799",
+      "name": "Page duty clinician",
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram psychiatry bot"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "Fails over to the e-mail node if the id is blank",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Match patient + triage').item.json.clinician_email }}",
+        "subject": "={{ $('Match patient + triage').item.json.severity }} psychiatry follow-up alert — patient {{ $('Match patient + triage').item.json.patient_code }}",
+        "emailType": "text",
+        "message": "={{ $('Match patient + triage').item.json.alert_reason }}\n\nPatient message: {{ $('Match patient + triage').item.json.text_in }}\nReceived: {{ $('Match patient + triage').item.json.received_at }}\nTelegram chat id: {{ $('Match patient + triage').item.json.chat_id }}\n\nThe patient has been sent the crisis contact numbers and told that you will contact them. This is an automated alert from the psychiatry follow-up bot — it is not a clinical assessment.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1120,
+        140
+      ],
+      "id": "ece1cc38-85d6-50b5-99e6-b90928188dd6",
+      "name": "E-mail duty clinician",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_FOLLOWUP_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Alerts",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $('Match patient + triage').item.json.received_at }}",
+            "patient_code": "={{ $('Match patient + triage').item.json.patient_code }}",
+            "chat_id": "={{ $('Match patient + triage').item.json.chat_id }}",
+            "severity": "={{ $('Match patient + triage').item.json.severity }}",
+            "reason": "={{ $('Match patient + triage').item.json.alert_reason }}",
+            "excerpt": "={{ $('Match patient + triage').item.json.text_in }}",
+            "notified": "={{ $('Match patient + triage').item.json.clinician_name }}",
+            "acknowledged_by": ""
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "handlingExtraData": "insertInNewColumn"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1360,
+        140
+      ],
+      "id": "4e2b5ed2-ae16-5504-ab25-f9eaf620bf84",
+      "name": "Log alert",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_FOLLOWUP_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Responses",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $json.received_at }}",
+            "patient_code": "={{ $json.patient_code }}",
+            "chat_id": "={{ $json.chat_id }}",
+            "kind": "checkin",
+            "question_id": "={{ $json.question_id }}",
+            "raw_text": "={{ $json.text_in }}",
+            "score": "={{ $json.score }}",
+            "running_total": "={{ $json.total }}",
+            "severity": "={{ $json.severity }}",
+            "finished": "={{ $json.finished }}"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "handlingExtraData": "insertInNewColumn"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        640,
+        340
+      ],
+      "id": "4c98ad18-64db-5786-9fd4-f596c03de943",
+      "name": "Log check-in answer",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Match patient + triage').item.json.chat_id }}",
+        "text": "={{ $('Match patient + triage').item.json.text_out }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        340
+      ],
+      "id": "6daa1357-1f50-548a-ac89-00e44222214d",
+      "name": "Send next question",
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram psychiatry bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "436841a5-3f50-5f67-83d4-2fa66eaf0e6c",
+              "leftValue": "={{ $('Match patient + triage').item.json.needs_clinician }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        340
+      ],
+      "id": "0d3c9308-55a1-556d-817d-882af2aa4a8a",
+      "name": "Needs a clinician?",
+      "notesInFlow": true,
+      "notes": "MEDIUM and HIGH answers page the clinician too"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1360,
+        440
+      ],
+      "id": "e245e084-8a43-59e4-a51a-2224241e7c33",
+      "name": "Answer logged"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_FOLLOWUP_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Patients",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "patient_code": "={{ $json.patient_code }}",
+            "active": "NO"
+          },
+          "matchingColumns": [
+            "patient_code"
+          ],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        640,
+        560
+      ],
+      "id": "8e963a02-63a7-512c-8e32-b9cb6a5a064d",
+      "name": "Mark patient inactive",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "Opt-out is honoured immediately, matched on patient_code"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Match patient + triage').item.json.chat_id }}",
+        "text": "={{ $('Match patient + triage').item.json.text_out }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        560
+      ],
+      "id": "54a9dca4-d217-5a1e-8a6d-904ef1e2e228",
+      "name": "Confirm opt-out",
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram psychiatry bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text_out }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        640,
+        700
+      ],
+      "id": "1b1bcb48-e5b9-57d2-8029-3ba04a694968",
+      "name": "Reply: not registered",
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram psychiatry bot"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "No model, no logging of what they wrote"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_FOLLOWUP_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Pending",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chat_id": "={{ $('Normalise update').item.json.chat_id }}",
+            "telegram_name": "={{ $('Normalise update').item.json.from_name }}",
+            "username": "={{ $('Normalise update').item.json.username }}",
+            "last_seen": "={{ $('Normalise update').item.json.received_at }}",
+            "status": ""
+          },
+          "matchingColumns": [
+            "chat_id"
+          ],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "handlingExtraData": "insertInNewColumn"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        880,
+        700
+      ],
+      "id": "927478a6-356b-58ed-ab18-eaea765973ae",
+      "name": "Park chat id for enrolment",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "Chat id and display name only - never what they wrote"
+    },
+    {
+      "parameters": {
+        "content": "## The assistant\n\nOnly reached by a message that is not a crisis, not an answer to an open check-in and not a one-word acknowledgement. Its system prompt is the guardrail: no diagnosis, no medication advice, no pretending a person is on the other end — anything clinical is handed back to the clinic.\n\nSwap the model if you like; the Anthropic credential is the only thing it needs.",
+        "height": 300,
+        "width": 460,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        600,
+        820
+      ],
+      "id": "32fb340d-1a13-5918-a882-ce67be95b573",
+      "name": "Sticky Note ai"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ca0cc19b-4e32-5de4-921c-fe19c5a0e735",
+              "leftValue": "={{ $json.skip_ai }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        640,
+        1140
+      ],
+      "id": "1b9a90b3-cf74-5ec9-8e4f-a6972e60d3c9",
+      "name": "Model needed?",
+      "notesInFlow": true,
+      "notes": "Canned replies skip the model entirely"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.text_in }}",
+        "options": {
+          "systemMessage": "You are the check-in assistant for Eka Kotebe psychiatry follow-up. You are talking to a patient who is under the care of a psychiatric team.\n\nWhat you are:\n- A supportive, plain-spoken bridge between the patient and their clinic.\n- Brief. Under 80 words, short sentences, no lists unless they asked for steps.\n- Warm without being saccharine. Address them by name if you know it.\n\nWhat you must never do:\n- Never diagnose, name a condition they might have, or interpret symptoms.\n- Never advise starting, stopping, splitting, skipping or changing the dose of any medicine, and never comment on whether a medicine is working. Every medication question goes back to the clinic.\n- Never interpret test results, and never say what their prognosis is.\n- Never imply a human is reading the conversation as it happens.\n- Never ask for, repeat or store identifying details, and never discuss another patient.\n- Never promise a call-back time you were not given.\n\nHow to handle things:\n- Clinical question, side effect, worsening symptom, or anything you are unsure about: say plainly that it needs their care team, and give the clinic number from the message context.\n- Distress, hopelessness, or any hint of self-harm: stop everything else, say you are concerned, give the emergency and crisis numbers, and say their care team is being told.\n- Practical problems (transport, cost, forgetting doses, a missed appointment): acknowledge it, and offer to flag it to the clinic.\n- Small talk: a sentence or two, then gently back to how they are doing.\n\nReply in the language the patient wrote in."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2,
+      "position": [
+        880,
+        1040
+      ],
+      "id": "3fab2a7d-6656-59e0-ac1d-aa821284af4f",
+      "name": "AI check-in assistant",
+      "notesInFlow": true,
+      "notes": "Guardrails live in the system prompt"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "claude-sonnet-5-5",
+          "mode": "list",
+          "cachedResultName": "Claude Sonnet 5.5"
+        },
+        "options": {
+          "maxTokensToSample": 400,
+          "temperature": 0.3
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [
+        860,
+        1260
+      ],
+      "id": "1869c055-92bc-5a58-bf2e-ed88fa604374",
+      "name": "Claude",
+      "credentials": {
+        "anthropicApi": {
+          "id": "",
+          "name": "Anthropic account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Match patient + triage').item.json.chat_id }}",
+        "contextWindowLength": 10
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        1020,
+        1260
+      ],
+      "id": "c10d8c82-6eba-57a4-b84b-72b697ea37f4",
+      "name": "Conversation memory",
+      "notesInFlow": true,
+      "notes": "Last 10 turns, keyed on the chat id"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Match patient + triage').item.json.chat_id }}",
+        "text": "={{ $json.output }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1120,
+        1040
+      ],
+      "id": "d4cd8143-5666-561f-8661-339d97b9efac",
+      "name": "Send assistant reply",
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram psychiatry bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text_out }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        1240
+      ],
+      "id": "5fabdf47-7aa4-5f20-970d-991279a55204",
+      "name": "Send canned reply",
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram psychiatry bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_FOLLOWUP_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Responses",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $('Match patient + triage').item.json.received_at }}",
+            "patient_code": "={{ $('Match patient + triage').item.json.patient_code }}",
+            "chat_id": "={{ $('Match patient + triage').item.json.chat_id }}",
+            "kind": "message",
+            "question_id": "",
+            "raw_text": "={{ $('Match patient + triage').item.json.text_in }}",
+            "score": "",
+            "running_total": "",
+            "severity": "LOW",
+            "finished": ""
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "handlingExtraData": "insertInNewColumn"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1360,
+        1040
+      ],
+      "id": "d92905c1-1a5f-56ba-9072-574b57918165",
+      "name": "Log conversation",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every hour, 07:00–21:00": {
+      "main": [
+        [
+          {
+            "node": "Read patient roster",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read patient roster": {
+      "main": [
+        [
+          {
+            "node": "Who is due now?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Who is due now?": {
+      "main": [
+        [
+          {
+            "node": "Send scheduled message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send scheduled message": {
+      "main": [
+        [
+          {
+            "node": "Log outbound",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Normalise update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalise update": {
+      "main": [
+        [
+          {
+            "node": "Find patient by chat id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find patient by chat id": {
+      "main": [
+        [
+          {
+            "node": "Read today's answers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read today's answers": {
+      "main": [
+        [
+          {
+            "node": "Match patient + triage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match patient + triage": {
+      "main": [
+        [
+          {
+            "node": "Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route": {
+      "main": [
+        [
+          {
+            "node": "Send crisis reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log check-in answer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark patient inactive",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply: not registered",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Model needed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send crisis reply": {
+      "main": [
+        [
+          {
+            "node": "Page duty clinician",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Page duty clinician": {
+      "main": [
+        [
+          {
+            "node": "E-mail duty clinician",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "E-mail duty clinician": {
+      "main": [
+        [
+          {
+            "node": "Log alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log check-in answer": {
+      "main": [
+        [
+          {
+            "node": "Send next question",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send next question": {
+      "main": [
+        [
+          {
+            "node": "Needs a clinician?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs a clinician?": {
+      "main": [
+        [
+          {
+            "node": "Page duty clinician",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Answer logged",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark patient inactive": {
+      "main": [
+        [
+          {
+            "node": "Confirm opt-out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply: not registered": {
+      "main": [
+        [
+          {
+            "node": "Park chat id for enrolment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Model needed?": {
+      "main": [
+        [
+          {
+            "node": "AI check-in assistant",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send canned reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI check-in assistant": {
+      "main": [
+        [
+          {
+            "node": "Send assistant reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send assistant reply": {
+      "main": [
+        [
+          {
+            "node": "Log conversation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI check-in assistant",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conversation memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI check-in assistant",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Africa/Addis_Ababa"
+  },
+  "pinData": {},
+  "meta": {
+    "instanceId": "eka-kotebe-psych-followup"
+  },
+  "tags": []
+}

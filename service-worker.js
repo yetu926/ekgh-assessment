@@ -1,5 +1,5 @@
 // Cache-first app shell so the assessment tool works fully offline in the field.
-var CACHE_NAME = "cash-ipc-tool-v4";
+var CACHE_NAME = "cash-ipc-tool-v6";
 var APP_SHELL = [
   "./",
   "./index.html",
@@ -10,6 +10,22 @@ var APP_SHELL = [
   "./icon-192.png",
   "./icon-512.png",
   "./hospital-logo.png",
+  "./opd-docs.js",
+  "./dashboards.js",
+  // OPD Documents tab — the final OPD appointment-bot documents, kept offline.
+  "./n8n/opd-appointment-brief.html",
+  "./n8n/README-opd-appointments.md",
+  "./n8n/SETUP-CHECKLIST.md",
+  "./n8n/appointments-spreadsheet-template.xlsx",
+  "./n8n/eka-kotebe-opd-appointments.json",
+  "./n8n/appointments-headers.csv",
+  "./n8n/clinics-headers.csv",
+  "./n8n/clinics-example.csv",
+  "./n8n/education-centers-headers.csv",
+  "./n8n/education-centers-example.csv",
+  "./n8n/appt-outbound-headers.csv",
+  "./n8n/appt-responses-headers.csv",
+  "./n8n/call-queue-headers.csv",
 ];
 
 // SheetJS is loaded from a CDN with a plain <script> tag, so its response is

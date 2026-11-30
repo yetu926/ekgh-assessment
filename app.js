@@ -573,14 +573,58 @@
   // ---------------------------------------------------------------------
   // Module nav + switching
   // ---------------------------------------------------------------------
+  // Extra tabs that are not assessment modules: two dashboards and the OPD
+  // documents. They are kept out of MODULE_KEYS (and so out of scoring,
+  // exports and sending) and are never stored as activeModule. Each has its
+  // own root section and its own address (#scores, #appointments, #opd-docs).
+  var VIEWS = [
+    { key: "scores", label: "Scores Dashboard", hash: "#scores", root: "scoresRoot", api: "ScoresDashboard" },
+    { key: "appts", label: "Appointments Dashboard", hash: "#appointments", root: "apptsRoot", api: "ApptsDashboard" },
+    { key: "opdDocs", label: "OPD Documents", hash: "#opd-docs", root: "docsRoot", api: "OpdDocs" },
+  ];
+  var activeView = null;
+
+  function findView(key) {
+    return VIEWS.filter(function (v) { return v.key === key; })[0] || null;
+  }
+
   function renderModuleNav() {
     el.moduleNav.innerHTML = MODULE_KEYS.map(function (key) {
-      var active = STATE.activeModule === key ? " active" : "";
+      var active = !activeView && STATE.activeModule === key ? " active" : "";
       return '<button type="button" data-module="' + key + '" class="' + active.trim() + '">' + escHtml(MODULES[key].title) + "</button>";
-    }).join("");
+    }).join("") +
+      VIEWS.map(function (v) {
+        return '<button type="button" data-view="' + v.key + '" class="nav-view' + (activeView === v.key ? " active" : "") + '">' + escHtml(v.label) + "</button>";
+      }).join("");
+  }
+
+  function setView(key) {
+    var view = findView(key);
+    activeView = view ? view.key : null;
+    document.body.classList.toggle("view-mode", !!view);
+    VIEWS.forEach(function (v) {
+      document.body.classList.toggle("view-" + v.key, v === view);
+      document.getElementById(v.root).hidden = v !== view;
+    });
+    el.moduleNav.querySelectorAll("button").forEach(function (b) {
+      b.classList.toggle("active", view ? b.getAttribute("data-view") === view.key : b.getAttribute("data-module") === STATE.activeModule);
+    });
+    if (view) {
+      if (window[view.api]) window[view.api].render(document.getElementById(view.root));
+      if (location.hash !== view.hash) history.replaceState(null, "", view.hash);
+      window.scrollTo(0, 0);
+    } else if (location.hash) {
+      history.replaceState(null, "", location.pathname + location.search);
+    }
+  }
+
+  function viewForHash() {
+    var v = VIEWS.filter(function (x) { return x.hash === location.hash; })[0];
+    return v ? v.key : null;
   }
 
   function setActiveModule(key) {
+    if (activeView) setView(null);
     STATE.activeModule = key;
     saveState();
     var buttons = el.moduleNav.querySelectorAll("button[data-module]");
@@ -603,6 +647,8 @@
   // ---------------------------------------------------------------------
   function wireModuleNav() {
     el.moduleNav.addEventListener("click", function (e) {
+      var viewBtn = e.target.closest("button[data-view]");
+      if (viewBtn) { setView(viewBtn.getAttribute("data-view")); return; }
       var btn = e.target.closest("button[data-module]");
       if (!btn) return;
       setActiveModule(btn.getAttribute("data-module"));
@@ -1277,7 +1323,24 @@
     wireResetButtons();
     wireExportButtons();
     setActiveModule(STATE.activeModule || "cash");
+    if (viewForHash()) setView(viewForHash());
+    window.addEventListener("hashchange", function () { setView(viewForHash()); });
   }
+
+  // Read-only access for the dashboards (dashboards.js). Set before init so a
+  // dashboard opened straight from its address already finds it.
+  window.__assessmentApp = {
+    getState: function () { return STATE; },
+    moduleKeys: MODULE_KEYS.slice(),
+    sectionScore: sectionScore,
+    moduleScore: moduleScore,
+    weightedModuleScore: weightedModuleScore,
+    handHygieneCompliance: handHygieneCompliance,
+    answersFor: answersFor,
+    observationsFor: observationsFor,
+    bundleEntriesFor: bundleEntriesFor,
+    openModule: function (key) { setActiveModule(key); renderModuleNav(); window.scrollTo(0, 0); },
+  };
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);
@@ -1285,11 +1348,4 @@
     init();
   }
 
-  window.__assessmentApp = {
-    getState: function () { return STATE; },
-    sectionScore: sectionScore,
-    moduleScore: moduleScore,
-    weightedModuleScore: weightedModuleScore,
-    handHygieneCompliance: handHygieneCompliance,
-  };
 })();

@@ -1,0 +1,765 @@
+{
+  "name": "Eka Kotebe — assessment intake (Drive -> Sheets + report)",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "value": "YOUR_DRIVE_INTAKE_FOLDER_ID",
+          "mode": "id"
+        },
+        "event": "fileCreated",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [
+        -740,
+        0
+      ],
+      "id": "0fa20926-26dc-5130-b185-d14be72d7a65",
+      "name": "Google Drive Trigger",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "",
+          "name": "Google Drive account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "Watches the intake folder once a minute"
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -500,
+        0
+      ],
+      "id": "3c7ff134-08f4-5095-81fc-9439ea7d2b6c",
+      "name": "Loop over files",
+      "notesInFlow": true,
+      "notes": "One file at a time — a single poll can report several"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        -260,
+        -160
+      ],
+      "id": "722e23be-42ae-59f6-94a6-4f2a2c415e47",
+      "name": "All files processed"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.name }}",
+              "rightValue": ".json",
+              "operator": {
+                "type": "string",
+                "operation": "endsWith"
+              },
+              "id": "2370bfbf-4614-580e-b8d7-c993cf223570"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -260,
+        60
+      ],
+      "id": "3404d596-6857-55e0-b2e9-3b85011a71cd",
+      "name": "Is a .json export?",
+      "notesInFlow": true,
+      "notes": "Only the JSON export carries the full assessment state"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        0,
+        240
+      ],
+      "id": "48076faf-491f-59be-a1ad-a6901e2cd665",
+      "name": "Skip other file types"
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.id }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        0,
+        40
+      ],
+      "id": "9f5e50af-160d-58a4-95e5-ea79fc3a52e5",
+      "name": "Download assessment file",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "fromJson",
+        "destinationKey": "payload",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        220,
+        40
+      ],
+      "id": "3cf7beaa-dbd6-5c2f-b09a-cb110121d08d",
+      "name": "Read assessment JSON",
+      "notesInFlow": true,
+      "notes": "Binary -> $json.payload"
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_REGISTER_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "ItemDictionary",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        440,
+        40
+      ],
+      "id": "33df5c8b-9107-501f-b93b-d52253ca2ac0",
+      "name": "Get item labels",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "875 rows: module_key + item_name -> item_label"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Scores one exported assessment and shapes it for the register, the detail\n// sheet, the XLSX and the e-mail. Mirrors the scoring in app.js:\n// pct = (Met or Yes) / (applicable items) * 100 — N/A and blanks excluded.\n// GREEN = 100 · YELLOW = 51-99 · RED = 0-50 · NA = nothing applicable scored.\n//\n// Input : rows of the ItemDictionary tab (module_key + item_name -> item_label)\n// Output: one item — the register row, with detailRows[] and flagged[] nested.\n\nconst FALLBACK_REPORT_TO = 'ipc.team@ekakotebe.example';   // used when the\n// assessment carries no CEO / focal e-mail address.\n\nconst MODULE_TITLES = {\n  cash: 'CASH Audit',\n  ipcFlat: 'IPC FLAT',\n  ippsDaily: 'IPPS Daily (Ward)',\n  opdDaily: 'OPD Daily',\n  orDaily: 'OR Daily',\n  psychiatryDaily: 'Psychiatry Daily',\n  inpatientDaily: 'Inpatient Daily',\n  preventionBundle: 'Prevention Bundle Audit',\n  handHygiene: 'Hand Hygiene (WHO 5 Moments)',\n  tsedu: 'TSEDU Facility Assessment',\n};\nconst MODULE_KEYS = Object.keys(MODULE_TITLES);\nconst ANSWER_LABEL = { '1': 'Met / Yes', '0': 'Unmet / No', '2': 'N/A' };\nconst HH_ACTION_LABEL = {\n  handrub: 'Performed — handrub',\n  handwash: 'Performed — handwash',\n  missed: 'Missed',\n};\nconst UNIT_FIELDS = ['ward', 'psy_ward', 'opd_unit', 'or_number', 'department', 'service'];\n\n// ---------------------------------------------------------------- dictionary\n// item_name is only unique within a module, so key on both.\nconst dict = {};\nfor (const row of $input.all()) {\n  const r = row.json || {};\n  if (r.item_name) dict[`${r.module_key}|${r.item_name}`] = r;\n}\nconst labelFor = (mk, name) => (dict[`${mk}|${name}`] || {}).item_label || name;\nconst sectionFor = (mk, name) => (dict[`${mk}|${name}`] || {}).section_title || '';\n\n// ------------------------------------------------------------------- payload\nconst file = $('Loop over files').first().json;\nconst payload = $('Read assessment JSON').first().json.payload || {};\nconst state = payload.state || {};\nconst info = payload.hospitalInfo || state.info || {};\nconst appScores = payload.moduleScores || {};\nconst answersOf = (mk) => (state.answers || {})[mk] || {};\nconst headersOf = (mk) => (state.headers || {})[mk] || {};\n\nconst round1 = (n) => Math.round(n * 10) / 10;\nconst colorOf = (pct, applicable) =>\n  applicable === 0 ? 'NA' : pct === 100 ? 'GREEN' : pct > 50 ? 'YELLOW' : 'RED';\n\n// Counts 1 / 0 over a plain answers map, skipping N/A (\"2\") and blanks.\nfunction tally(answers, names) {\n  let yes = 0, applicable = 0, answered = 0;\n  for (const name of names) {\n    const v = answers[name];\n    if (v === undefined || v === '') continue;\n    answered++;\n    if (v === '2') continue;\n    applicable++;\n    if (v === '1') yes++;\n  }\n  return { yes, applicable, answered };\n}\n\n// ------------------------------------------------------------- detail + score\nconst detailRows = [];\nconst flagged = [];\nconst scores = {};\nconst assessmentDate = info.date || (payload.exportedAt || '').slice(0, 10);\nconst hospital = info.hospital || 'Unknown hospital';\n\nfunction unitOf(mk) {\n  const h = headersOf(mk);\n  for (const f of UNIT_FIELDS) if (h[f]) return h[f];\n  return '';\n}\n\nfunction pushRow(mk, group, itemName, code, extra) {\n  const row = {\n    module_key: mk,\n    module: MODULE_TITLES[mk],\n    group,\n    section: sectionFor(mk, itemName),\n    item_name: itemName,\n    item_label: labelFor(mk, itemName),\n    answer_code: code,\n    answer: ANSWER_LABEL[code] || code,\n    is_gap: code === '0' ? 'YES' : '',\n    unit: unitOf(mk),\n    audit_date: headersOf(mk).audit_date || headersOf(mk).obs_date || assessmentDate,\n    auditor: headersOf(mk).auditor_name || headersOf(mk).observer || '',\n  };\n  Object.assign(row, extra || {});\n  detailRows.push(row);\n  if (code === '0') {\n    flagged.push({ module: row.module, section: row.section, item: row.item_label, unit: row.unit });\n  }\n}\n\nfor (const mk of MODULE_KEYS) {\n  // --- hand hygiene: compliance over recorded opportunities ----------------\n  if (mk === 'handHygiene') {\n    const obs = (state.observations || {})[mk] || [];\n    let performed = 0;\n    obs.forEach((o, i) => {\n      const v = o.values || {};\n      const action = v.hh_action;\n      if (action === 'handrub' || action === 'handwash') performed++;\n      const moments = ['ind_bef_patient', 'ind_bef_aseptic', 'ind_aft_bodyfluid',\n        'ind_aft_patient', 'ind_aft_surroundings']\n        .filter((m) => v[m] === 'yes')\n        .map((m) => labelFor(mk, m))\n        .join('; ');\n      detailRows.push({\n        module_key: mk,\n        module: MODULE_TITLES[mk],\n        group: 'observation',\n        section: 'Opportunity ' + (i + 1),\n        item_name: 'hh_action',\n        item_label: moments || '(no moment marked)',\n        answer_code: action || '',\n        answer: HH_ACTION_LABEL[action] || action || '',\n        is_gap: action === 'missed' ? 'YES' : '',\n        unit: unitOf(mk),\n        audit_date: headersOf(mk).obs_date || assessmentDate,\n        auditor: headersOf(mk).observer || '',\n        professional_category: v.prof_category || '',\n        gloves: v.gloves || '',\n      });\n      if (action === 'missed') {\n        flagged.push({\n          module: MODULE_TITLES[mk],\n          section: 'Opportunity ' + (i + 1),\n          item: 'Hand hygiene missed — ' + (moments || 'no moment marked'),\n          unit: unitOf(mk),\n        });\n      }\n    });\n    const pct = obs.length ? round1((performed / obs.length) * 100) : null;\n    scores[mk] = {\n      pct,\n      color: colorOf(pct, obs.length),\n      applicable: obs.length,\n      opportunities: obs.length,\n      performed,\n    };\n    continue;\n  }\n\n  // --- prevention bundle: one set of answers per patient -------------------\n  if (mk === 'preventionBundle') {\n    const entries = (state.bundleEntries || {})[mk] || [];\n    let yes = 0, applicable = 0;\n    entries.forEach((p, i) => {\n      const answers = p.answers || {};\n      for (const name of Object.keys(answers)) {\n        const code = answers[name];\n        if (code === undefined || code === '') continue;\n        if (code !== '2') { applicable++; if (code === '1') yes++; }\n        pushRow(mk, 'patient_bundle', name, code, {\n          patient: p.mrn || 'Patient ' + (i + 1),\n          room: p.room || '',\n        });\n      }\n    });\n    const pct = applicable ? round1((yes / applicable) * 100) : null;\n    scores[mk] = { pct, color: colorOf(pct, applicable), applicable, patients: entries.length };\n    continue;\n  }\n\n  // --- every other module: flat answers map --------------------------------\n  const answers = answersOf(mk);\n  const names = Object.keys(answers);\n  const t = tally(answers, names);\n  for (const name of names) {\n    const code = answers[name];\n    if (code === undefined || code === '') continue;\n    pushRow(mk, 'module', name, code);\n  }\n  let pct = t.applicable ? round1((t.yes / t.applicable) * 100) : null;\n  let color = colorOf(pct, t.applicable);\n  // TSEDU is weighted across thematic areas; the weights live in data.js, so\n  // trust the figure the app itself exported.\n  const fromApp = appScores[mk];\n  if (fromApp && typeof fromApp.pct === 'number' && mk === 'tsedu') {\n    pct = round1(fromApp.pct);\n    color = fromApp.color || colorOf(pct, t.applicable);\n  }\n  scores[mk] = { pct, color, applicable: t.applicable, answered: t.answered };\n}\n\n// ------------------------------------------------------------------ roll-ups\nconst scored = MODULE_KEYS.filter((mk) => typeof scores[mk].pct === 'number');\nconst overallPct = scored.length\n  ? round1(scored.reduce((sum, mk) => sum + scores[mk].pct, 0) / scored.length)\n  : null;\nconst redModules = MODULE_KEYS.filter((mk) => scores[mk].color === 'RED');\nconst yellowModules = MODULE_KEYS.filter((mk) => scores[mk].color === 'YELLOW');\n\nconst assessors = (payload.assessors || state.assessors || [])\n  .filter((a) => a && a.name)\n  .map((a) => a.name + (a.position ? ' (' + a.position + ')' : ''))\n  .join('; ');\n\nconst slug = (s) => String(s || '').replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '');\nconst assessmentId = [slug(hospital), assessmentDate || 'nodate', file.id].join('_');\nconst fileBase = [slug(hospital), assessmentDate || 'nodate', 'assessment'].join('_');\n\n// --------------------------------------------------------------- the e-mails\nconst esc = (s) => String(s == null ? '' : s)\n  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst SWATCH = { GREEN: '#1b7f3b', YELLOW: '#b07500', RED: '#b3261e', NA: '#6b7280' };\n\nconst scoreRows = MODULE_KEYS.map((mk) => {\n  const s = scores[mk];\n  return `<tr>\n      <td style=\"padding:6px 10px;border-bottom:1px solid #e5e7eb\">${esc(MODULE_TITLES[mk])}</td>\n      <td style=\"padding:6px 10px;border-bottom:1px solid #e5e7eb;text-align:right\">${s.pct === null ? '—' : s.pct + '%'}</td>\n      <td style=\"padding:6px 10px;border-bottom:1px solid #e5e7eb;color:${SWATCH[s.color]};font-weight:600\">${s.color}</td>\n    </tr>`;\n}).join('');\n\nconst GAP_CAP = 40;\nconst gapRows = flagged.slice(0, GAP_CAP).map((f) => `<tr>\n      <td style=\"padding:5px 10px;border-bottom:1px solid #e5e7eb\">${esc(f.module)}${f.unit ? ' · ' + esc(f.unit) : ''}</td>\n      <td style=\"padding:5px 10px;border-bottom:1px solid #e5e7eb\">${esc(f.section)}</td>\n      <td style=\"padding:5px 10px;border-bottom:1px solid #e5e7eb\">${esc(f.item)}</td>\n    </tr>`).join('');\n\nconst reportHtml = `<div style=\"font-family:system-ui,Segoe UI,Arial,sans-serif;color:#111827;max-width:760px\">\n  <h2 style=\"color:#14515f;margin:0 0 4px\">CASH / IPC / IPPS assessment — ${esc(hospital)}</h2>\n  <p style=\"margin:0 0 16px;color:#4b5563\">\n    Assessment date ${esc(assessmentDate || 'not recorded')} · ${esc(info.region || '')}${info.woreda ? ' · ' + esc(info.woreda) : ''}<br>\n    Overall score <strong>${overallPct === null ? 'not yet scored' : overallPct + '%'}</strong>\n    across ${scored.length} of ${MODULE_KEYS.length} modules ·\n    <strong style=\"color:${SWATCH.RED}\">${redModules.length} RED</strong> ·\n    <strong style=\"color:${SWATCH.YELLOW}\">${yellowModules.length} YELLOW</strong> ·\n    ${flagged.length} unmet item${flagged.length === 1 ? '' : 's'}\n  </p>\n  <table style=\"border-collapse:collapse;width:100%;font-size:14px\">\n    <thead><tr style=\"background:#14515f;color:#fff\">\n      <th style=\"padding:7px 10px;text-align:left\">Module</th>\n      <th style=\"padding:7px 10px;text-align:right\">Score</th>\n      <th style=\"padding:7px 10px;text-align:left\">Status</th>\n    </tr></thead>\n    <tbody>${scoreRows}</tbody>\n  </table>\n  ${flagged.length ? `<h3 style=\"color:#14515f;margin:22px 0 6px\">Unmet items${flagged.length > GAP_CAP ? ` (first ${GAP_CAP} of ${flagged.length})` : ''}</h3>\n  <table style=\"border-collapse:collapse;width:100%;font-size:13px\">\n    <thead><tr style=\"background:#f3f4f6\">\n      <th style=\"padding:6px 10px;text-align:left\">Module / unit</th>\n      <th style=\"padding:6px 10px;text-align:left\">Section</th>\n      <th style=\"padding:6px 10px;text-align:left\">Item</th>\n    </tr></thead>\n    <tbody>${gapRows}</tbody>\n  </table>` : '<p style=\"color:#1b7f3b;font-weight:600\">No unmet items recorded.</p>'}\n  <p style=\"margin:22px 0 0;color:#4b5563;font-size:13px\">\n    Full item-by-item detail is attached as <strong>${esc(fileBase)}.xlsx</strong>.\n    Assessors: ${esc(assessors || 'not recorded')}.<br>\n    Source file <strong>${esc(file.name)}</strong> · ${esc(payload.exportedAt || '')}\n  </p>\n</div>`;\n\nconst alertHtml = `<div style=\"font-family:system-ui,Segoe UI,Arial,sans-serif;color:#111827;max-width:680px\">\n  <h2 style=\"color:#b3261e;margin:0 0 8px\">RED score — ${esc(hospital)}</h2>\n  <p style=\"margin:0 0 12px\">\n    ${redModules.length} module${redModules.length === 1 ? '' : 's'} scored at or below 50%\n    in the assessment dated ${esc(assessmentDate || 'not recorded')}:\n  </p>\n  <ul style=\"margin:0 0 14px;padding-left:20px\">\n    ${redModules.map((mk) => `<li><strong>${esc(MODULE_TITLES[mk])}</strong> — ${scores[mk].pct}%</li>`).join('')}\n  </ul>\n  <p style=\"margin:0 0 12px\">${flagged.length} unmet item${flagged.length === 1 ? '' : 's'} in total. Detail attached.</p>\n  <p style=\"margin:0;color:#4b5563;font-size:13px\">Register row: ${esc(assessmentId)}</p>\n</div>`;\n\nconst reportTo = [info.ceoEmail, info.focalEmail]\n  .filter((e) => e && String(e).includes('@'))\n  .join(', ') || FALLBACK_REPORT_TO;\n\n// ------------------------------------------------------------ the register row\nconst register = {\n  assessment_id: assessmentId,\n  processed_at: new Date().toISOString(),\n  exported_at: payload.exportedAt || '',\n  assessment_date: assessmentDate,\n  hospital,\n  region: info.region || '',\n  woreda: info.woreda || '',\n  ceo_name: info.ceoName || '',\n  ceo_phone: info.ceoPhone || '',\n  ceo_email: info.ceoEmail || '',\n  focal_name: info.focalName || '',\n  focal_phone: info.focalPhone || '',\n  focal_email: info.focalEmail || '',\n  total_staff: info.totalStaff || '',\n  env_health_officers: info.envHealth || '',\n  cleaners: info.cleaners || '',\n  laundry_staff: info.laundry || '',\n  assessors,\n  overall_pct: overallPct,\n  red_modules: redModules.map((mk) => MODULE_TITLES[mk]).join('; '),\n  yellow_modules: yellowModules.map((mk) => MODULE_TITLES[mk]).join('; '),\n  gaps_total: flagged.length,\n  items_scored: detailRows.length,\n  hh_opportunities: scores.handHygiene.opportunities || 0,\n  bundle_patients: scores.preventionBundle.patients || 0,\n  source_file: file.name,\n  source_file_id: file.id,\n  source_file_link: file.webViewLink || '',\n};\nfor (const mk of MODULE_KEYS) {\n  register[mk + '_pct'] = scores[mk].pct;\n  register[mk + '_color'] = scores[mk].color;\n}\n\nreturn [{\n  json: {\n    ...register,\n    // consumed by the nodes downstream, not written to the register sheet\n    fileBase,\n    reportTo,\n    reportHtml,\n    alertHtml,\n    isRed: redModules.length > 0,\n    redCount: redModules.length,\n    detailRows: detailRows.map((r) => ({ assessment_id: assessmentId, hospital, assessment_date: assessmentDate, ...r })),\n    flagged,\n  },\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        40
+      ],
+      "id": "46120234-7b2c-59bf-aadf-d7d8f00dac44",
+      "name": "Score assessment",
+      "notesInFlow": true,
+      "notes": "Scores every module, builds the row + e-mails"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Drops the fields the downstream nodes use (HTML bodies, detail rows) so the\n// register sheet only ever receives its own columns.\nconst { fileBase, reportTo, reportHtml, alertHtml, isRed, redCount,\n        detailRows, flagged, ...row } = $json;\nreturn [{ json: row }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        -100
+      ],
+      "id": "452bef5b-8001-535b-aa55-aa81e5e95240",
+      "name": "Keep register columns"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_REGISTER_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Register",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "handlingExtraData": "insertInNewColumn"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1120,
+        -100
+      ],
+      "id": "4fe274bd-a1ed-59a0-a2ab-5e5166ebaba3",
+      "name": "Append to register",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "One row per assessment"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "detailRows",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        900,
+        160
+      ],
+      "id": "27aa6443-329c-587e-8aac-e35d402be401",
+      "name": "Split out item detail"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_REGISTER_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "ItemDetail",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "handlingExtraData": "insertInNewColumn"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1120,
+        320
+      ],
+      "id": "5403c1e8-1ec5-56d9-b3d6-c0537ac3e088",
+      "name": "Append item detail",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "One row per scored item"
+    },
+    {
+      "parameters": {
+        "operation": "xlsx",
+        "options": {
+          "fileName": "={{ $('Score assessment').first().json.fileBase }}.xlsx",
+          "sheetName": "Item detail",
+          "headerRow": true
+        }
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        120
+      ],
+      "id": "a945095b-5a33-583f-bf55-57a84e0d53b7",
+      "name": "Build detail XLSX",
+      "notesInFlow": true,
+      "notes": "Reviewer's working file"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Score assessment').first().json.reportTo }}",
+        "subject": "=CASH/IPC/IPPS assessment — {{ $('Score assessment').first().json.hospital }} ({{ $('Score assessment').first().json.assessment_date }}) — overall {{ $('Score assessment').first().json.overall_pct }}%",
+        "emailType": "html",
+        "message": "={{ $('Score assessment').first().json.reportHtml }}",
+        "options": {
+          "appendAttribution": false,
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {
+                "property": "data"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1360,
+        40
+      ],
+      "id": "f9477453-914b-5ff5-9ac3-376d142752d8",
+      "name": "E-mail report to CEO + focal",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "Recipients come from the CEO / focal e-mail fields in the assessment"
+    },
+    {
+      "parameters": {
+        "operation": "upload",
+        "inputDataFieldName": "data",
+        "name": "={{ $('Score assessment').first().json.fileBase }}.xlsx",
+        "driveId": {
+          "__rl": true,
+          "value": "My Drive",
+          "mode": "list",
+          "cachedResultName": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "YOUR_DRIVE_REPORTS_FOLDER_ID",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1360,
+        260
+      ],
+      "id": "4945f8f0-a478-50c1-93e1-3373b56f914e",
+      "name": "Upload XLSX to Drive",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Score assessment').first().json.isRed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "id": "815a4f33-0a09-5d58-84e4-0acbd62d0728"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1600,
+        40
+      ],
+      "id": "7a20502d-c1a1-5409-bb22-de01ee2f47c2",
+      "name": "Any module RED?",
+      "notesInFlow": true,
+      "notes": "RED = a module at or below 50%"
+    },
+    {
+      "parameters": {
+        "sendTo": "ipc.team@ekakotebe.example",
+        "subject": "=RED: {{ $('Score assessment').first().json.redCount }} module(s) ≤50% — {{ $('Score assessment').first().json.hospital }}",
+        "emailType": "html",
+        "message": "={{ $('Score assessment').first().json.alertHtml }}",
+        "options": {
+          "appendAttribution": false,
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {
+                "property": "data"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1840,
+        -60
+      ],
+      "id": "32a2ee16-a83f-5ff2-8eca-4a7034ad6c79",
+      "name": "Send RED alert",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "Swap this node for Slack / Telegram if the IPC team prefers a channel"
+    },
+    {
+      "parameters": {
+        "operation": "move",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $('Loop over files').first().json.id }}",
+          "mode": "id"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "YOUR_DRIVE_ARCHIVE_FOLDER_ID",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        2080,
+        40
+      ],
+      "id": "93acf742-7b0c-590e-9550-96f547825417",
+      "name": "Archive source file",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "",
+          "name": "Google Drive account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "Keeps the raw JSON and stops it being processed twice"
+    },
+    {
+      "parameters": {
+        "content": "## 1 · Before you activate\n\nReplace the five placeholders, then save:\n\n| Where | Placeholder |\n| --- | --- |\n| Google Drive Trigger | `YOUR_DRIVE_INTAKE_FOLDER_ID` |\n| Archive source file | `YOUR_DRIVE_ARCHIVE_FOLDER_ID` |\n| Upload XLSX to Drive | `YOUR_DRIVE_REPORTS_FOLDER_ID` |\n| the three Sheets nodes | `YOUR_REGISTER_SPREADSHEET_ID` |\n| Send RED alert | `ipc.team@ekakotebe.example` |\n\nThe register spreadsheet needs three tabs — **Register**, **ItemDetail** and **ItemDictionary** — with the headers listed in `n8n/README.md`. Import `n8n/item-dictionary.csv` into **ItemDictionary** once; it is what turns field names like `s1_management_commitme_1` into readable criteria.\n\nCredentials: one Google OAuth app with Drive, Sheets and Gmail scopes covers all seven Google nodes.",
+        "width": 700,
+        "height": 360,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -760,
+        -420
+      ],
+      "id": "fb3459e6-7965-584f-9cbb-78264be50f93",
+      "name": "Setup note"
+    },
+    {
+      "parameters": {
+        "content": "## 2 · Scoring\n\n`pct = (Met or Yes) ÷ applicable items × 100`, N/A and blank excluded — the same formula the PWA uses.\n\n**GREEN** 100 · **YELLOW** 51–99 · **RED** 0–50 · **NA** nothing applicable scored.\n\nHand hygiene scores as actions performed ÷ opportunities; the prevention bundle pools every patient entry; TSEDU keeps the app's own weighted figure, since the thematic weights live in `data.js`.\n\nEdit `FALLBACK_REPORT_TO` at the top of the node if no CEO or focal e-mail is captured.",
+        "width": 520,
+        "height": 240,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        600,
+        -300
+      ],
+      "id": "28ae3801-a1da-549a-b565-3c851128b402",
+      "name": "Scoring note"
+    },
+    {
+      "parameters": {
+        "content": "## 3 · The RED alert\n\nFires only when a module lands at or below 50%. To send it to a channel instead, replace **Send RED alert** with a Slack or Telegram node and keep the same input — the body is already built as `alertHtml` (plain text works too: swap in `flagged`).\n\nBoth branches converge on **Archive source file**, so the loop always advances.",
+        "width": 420,
+        "height": 200,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1800,
+        -300
+      ],
+      "id": "53ff98a9-33e4-500f-a295-79431b57d119",
+      "name": "Alert note"
+    }
+  ],
+  "connections": {
+    "Google Drive Trigger": {
+      "main": [
+        [
+          {
+            "node": "Loop over files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop over files": {
+      "main": [
+        [
+          {
+            "node": "All files processed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Is a .json export?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is a .json export?": {
+      "main": [
+        [
+          {
+            "node": "Download assessment file",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Skip other file types",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip other file types": {
+      "main": [
+        [
+          {
+            "node": "Loop over files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download assessment file": {
+      "main": [
+        [
+          {
+            "node": "Read assessment JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read assessment JSON": {
+      "main": [
+        [
+          {
+            "node": "Get item labels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get item labels": {
+      "main": [
+        [
+          {
+            "node": "Score assessment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score assessment": {
+      "main": [
+        [
+          {
+            "node": "Keep register columns",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Split out item detail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep register columns": {
+      "main": [
+        [
+          {
+            "node": "Append to register",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split out item detail": {
+      "main": [
+        [
+          {
+            "node": "Build detail XLSX",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Append item detail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build detail XLSX": {
+      "main": [
+        [
+          {
+            "node": "E-mail report to CEO + focal",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Upload XLSX to Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "E-mail report to CEO + focal": {
+      "main": [
+        [
+          {
+            "node": "Any module RED?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any module RED?": {
+      "main": [
+        [
+          {
+            "node": "Send RED alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Archive source file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send RED alert": {
+      "main": [
+        [
+          {
+            "node": "Archive source file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Archive source file": {
+      "main": [
+        [
+          {
+            "node": "Loop over files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "meta": {
+    "instanceId": ""
+  },
+  "tags": []
+}

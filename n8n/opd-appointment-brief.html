@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OPD Appointment Bot</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Sans+Ethiopic:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* Layout: single reading column, a status band, then stacked record blocks. */
+  :root {
+    --ink:        #1b2a2e;
+    --ink-soft:   #4a5e63;
+    --ink-faint:  #7b8e93;
+    --paper:      #f6f4ef;
+    --card:       #ffffff;
+    --rule:       #ddd8cd;
+    --accent:     #0f6e6e;
+    --accent-dim: #e2efed;
+    --flag:       #9a5518;
+    --flag-dim:   #f7ece1;
+    --ok:         #3d6b43;
+    --display: "Newsreader", Georgia, "Times New Roman", serif;
+    --body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+    --ethio: "Noto Sans Ethiopic", "Nyala", serif;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ink:        #e7e3da;
+      --ink-soft:   #b0bcbd;
+      --ink-faint:  #7f8d8f;
+      --paper:      #12191b;
+      --card:       #1a2325;
+      --rule:       #2d3a3c;
+      --accent:     #5fc6bd;
+      --accent-dim: #16302f;
+      --flag:       #e0a269;
+      --flag-dim:   #2f2318;
+      --ok:         #8fc095;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --ink:        #e7e3da;
+    --ink-soft:   #b0bcbd;
+    --ink-faint:  #7f8d8f;
+    --paper:      #12191b;
+    --card:       #1a2325;
+    --rule:       #2d3a3c;
+    --accent:     #5fc6bd;
+    --accent-dim: #16302f;
+    --flag:       #e0a269;
+    --flag-dim:   #2f2318;
+    --ok:         #8fc095;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--body);
+    font-size: 16px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap {
+    max-width: 50rem;
+    margin: 0 auto;
+    padding: 2.5rem 1rem 4rem;
+  }
+
+  header { border-bottom: 2px solid var(--ink); padding-bottom: 1.25rem; }
+  .eyebrow {
+    font-size: .76rem; letter-spacing: .09em; text-transform: uppercase;
+    color: var(--ink-faint); font-weight: 600; margin: 0 0 .5rem;
+  }
+  h1 {
+    font-family: var(--display); font-weight: 600;
+    font-size: clamp(1.9rem, 5vw, 2.6rem); line-height: 1.1;
+    margin: 0 0 .6rem; text-wrap: balance;
+  }
+  .standfirst { margin: 0; color: var(--ink-soft); max-width: 40rem; }
+
+  .status {
+    display: flex; flex-wrap: wrap; gap: .5rem .75rem; align-items: center;
+    margin: 1.25rem 0 0;
+  }
+  .pill {
+    display: inline-flex; align-items: center; gap: .4rem;
+    font-size: .8rem; font-weight: 600; padding: .3rem .7rem;
+    border-radius: 2rem; border: 1px solid transparent;
+  }
+  .pill.live { background: var(--accent-dim); color: var(--accent); border-color: var(--accent); }
+  .pill.hold { background: var(--flag-dim); color: var(--flag); border-color: var(--flag); }
+
+  h2 {
+    font-family: var(--display); font-weight: 600;
+    font-size: 1.35rem; margin: 2.75rem 0 .25rem; text-wrap: balance;
+  }
+  h2 + .sub { margin: 0 0 1rem; color: var(--ink-faint); font-size: .9rem; }
+
+  .steps { display: grid; gap: .6rem; margin: 1rem 0 0; padding: 0; list-style: none; }
+  .steps li {
+    display: grid; grid-template-columns: 2.1rem 1fr; gap: .9rem;
+    background: var(--card); border: 1px solid var(--rule);
+    border-radius: .4rem; padding: .85rem 1rem;
+  }
+  .steps .n {
+    font-family: var(--display); font-size: 1.15rem; font-weight: 600;
+    color: var(--accent); font-variant-numeric: tabular-nums;
+  }
+  .steps strong { display: block; font-weight: 600; }
+  .steps span { color: var(--ink-soft); font-size: .92rem; }
+
+  table { width: 100%; border-collapse: collapse; margin-top: .75rem; font-size: .93rem; }
+  th, td { text-align: left; padding: .6rem .5rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  th { font-size: .76rem; letter-spacing: .07em; text-transform: uppercase; color: var(--ink-faint); font-weight: 600; }
+  td.who { color: var(--ink-soft); white-space: nowrap; }
+  .tick { color: var(--ok); font-weight: 600; white-space: nowrap; }
+  .scroll { overflow-x: auto; }
+
+  .sample {
+    background: var(--card); border: 1px solid var(--rule);
+    border-left: 3px solid var(--accent);
+    border-radius: .3rem; padding: 1rem 1.1rem; margin-top: 1rem;
+  }
+  .sample p { margin: 0 0 .4rem; font-family: var(--ethio); line-height: 1.75; }
+  .sample p:last-child { margin-bottom: 0; }
+  .sample .gloss { font-family: var(--body); font-size: .85rem; color: var(--ink-faint); margin-top: .7rem; }
+
+  .decide { display: grid; gap: .75rem; margin-top: 1rem; padding: 0; list-style: none; }
+  .decide li {
+    background: var(--flag-dim); border: 1px solid var(--flag);
+    border-radius: .4rem; padding: .9rem 1.1rem;
+  }
+  .decide strong { display: block; color: var(--flag); font-weight: 600; margin-bottom: .2rem; }
+  .decide span { font-size: .93rem; color: var(--ink-soft); }
+
+  .note { font-size: .9rem; color: var(--ink-soft); }
+  footer {
+    margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--rule);
+    font-size: .82rem; color: var(--ink-faint);
+  }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <p class="eyebrow">Eka Kotebe General Hospital &middot; Outpatient Department</p>
+    <h1>Appointment reminders and no-show rebooking</h1>
+    <p class="standfirst">An automated service that reminds OPD patients of their appointment, notices who did not come, offers them the next free slot, and hands everything it cannot settle to the call centre.</p>
+    <div class="status">
+      <span class="pill live">Built and tested</span>
+      <span class="pill hold">Not yet in use with patients</span>
+    </div>
+  </header>
+
+  <h2>What it does</h2>
+  <p class="sub">Four things, in order, every working day.</p>
+  <ol class="steps">
+    <li><span class="n">1</span><div><strong>Reminds</strong><span>07:00 for today&rsquo;s clinic list, 16:00 for tomorrow&rsquo;s. One message per booking, in Amharic or English, naming the clinic, the block and the room.</span></div></li>
+    <li><span class="n">2</span><div><strong>Checks attendance at 19:00</strong><span>It reads what the card room recorded. It does not decide who attended.</span></div></li>
+    <li><span class="n">3</span><div><strong>Rebooks the ones who missed</strong><span>Offers the next day that clinic actually sits. The patient replies <b>1</b> to accept, and the appointment moves by itself.</span></div></li>
+    <li><span class="n">4</span><div><strong>Refers the ones who came</strong><span>An invitation to the health education centre for that condition, with the day and time of its next session.</span></div></li>
+  </ol>
+  <p class="note" style="margin-top:1rem">Anything it cannot finish by message &mdash; a patient with no phone, a second missed appointment, a request to be called, a message it cannot read &mdash; goes onto a call centre work list with the reason attached. Nothing is dropped silently.</p>
+
+  <h2>What a patient receives</h2>
+  <div class="sample">
+    <p>ሰላም አልማዝ። ነገ ጥቅምት 26 2019 (2026-11-05) 08:30 ላይ ቀጠሮ አለዎት።</p>
+    <p>ቦታ፦ የውስጥ ደዌ ተመላላሽ ክፍል፣ Block B Room 12።</p>
+    <p>እባክዎ 30 ደቂቃ ቀድመው ይድረሱ፤ ካርድዎንና የሚወስዷቸውን መድኃኒቶች ይዘው ይምጡ።</p>
+    <p class="gloss">Dates are shown in both calendars. The wording is a first draft and needs an OPD desk read-through before any patient sees it.</p>
+  </div>
+
+  <h2>Tested on 4 November 2026</h2>
+  <p class="sub">Run end to end against a test clinic and one test patient, on a staff phone.</p>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Step</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Reminder sent, correct clinic and room</td><td class="tick">Passed</td></tr>
+      <tr><td>Missed appointment detected from the status column</td><td class="tick">Passed</td></tr>
+      <tr><td>New slot offered on a day that clinic sits</td><td class="tick">Passed</td></tr>
+      <tr><td>Patient replied <b>1</b>; appointment moved and was confirmed</td><td class="tick">Passed</td></tr>
+      <tr><td>SMS channel</td><td>Not tested &mdash; no provider yet. Telegram only.</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>What it needs from the hospital</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Needed</th><th>Owner</th><th>Why it matters</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>Attendance marked every evening</td>
+        <td class="who">OPD card room</td>
+        <td>Nothing past the reminder works without it. A row left unmarked produces an e-mail, not a guess.</td>
+      </tr>
+      <tr>
+        <td>The call list worked each morning</td>
+        <td class="who">Call centre</td>
+        <td>A queue nobody opens is a list of patients who were dropped quietly.</td>
+      </tr>
+      <tr>
+        <td>Clinic list: rooms, days, start times</td>
+        <td class="who">OPD head</td>
+        <td>Every word a patient reads is built from it. A wrong room number sends a sick person to the wrong door.</td>
+      </tr>
+      <tr>
+        <td>Health education sessions and topics</td>
+        <td class="who">Health education unit</td>
+        <td>Decides which patients are invited to which session.</td>
+      </tr>
+      <tr>
+        <td>A call centre number that is answered</td>
+        <td class="who">Call centre</td>
+        <td>It ends every message sent to every patient.</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>Decisions before the first patient</h2>
+  <ul class="decide">
+    <li><strong>Where may patient data live?</strong><span>The patient list currently sits in Google Sheets, which means on Google&rsquo;s servers, outside Ethiopia. It holds names, card numbers and phone numbers. If that is not acceptable, it can be moved to a hospital server, and this is the moment to say so.</span></li>
+    <li><strong>Telegram, SMS, or both?</strong><span>Telegram is free and already working, but most OPD patients will not have it. SMS reaches everyone and costs money per message. The system supports both; the hospital chooses.</span></li>
+    <li><strong>Who owns this when it breaks?</strong><span>It runs on a paid automation service and depends on a Google account, a Telegram bot and the spreadsheet. One named person needs to be responsible for it.</span></li>
+  </ul>
+
+  <h2>What it deliberately does not do</h2>
+  <p class="note">It gives no clinical advice and answers no clinical question. There is no AI in it. A message it cannot read as <b>1</b>, <b>2</b> or <b>STOP</b> gets one sentence saying nobody reads this line, plus the call centre number, and the patient is queued for a call. It never contacts a patient whose consent is not recorded, and <b>STOP</b> ends messages immediately while leaving the appointment in place.</p>
+
+  <footer>
+    Prepared 4 November 2026. The system is built, connected and tested, and is switched off until the hospital decides otherwise.
+  </footer>
+
+</div>
+</body>
+</html>

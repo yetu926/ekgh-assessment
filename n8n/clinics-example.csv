@@ -1,0 +1,3 @@
+clinic_code,clinic_name,clinic_name_am,opd_block,room,clinic_phone,clinic_days,slot_times,slots_per_session,prep_note,prep_note_am,education_center_code,focal_email
+MED-OPD,Internal Medicine OPD,የውስጥ ደዌ ተመላላሽ ክፍል,Block B,Room 12,,"Mon,Wed","08:30,10:00",25,Come fasting if you were told to.,ከተነገረዎት ጾመው ይምጡ።,HEC-01,med.opd@ekakotebe.example
+PSY-OPD,Psychiatry OPD,የአእምሮ ጤና ተመላላሽ ክፍል,Block C,Room 4,,"Tue,Thu",09:00,20,Bring every medicine you are taking.,የሚወስዷቸውን መድኃኒቶች በሙሉ ይዘው ይምጡ።,HEC-02,psy.opd@ekakotebe.example

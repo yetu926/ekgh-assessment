@@ -1,0 +1,1731 @@
+{
+  "name": "Eka Kotebe — OPD appointments, rebooking and health education",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 1 — The day's bookings\n\nRuns twice, Addis time. **07:00** takes today's list, **16:00** takes tomorrow's.\nEach booking whose patient has consented gets one reminder per slot, on Telegram\nif we hold a chat id, by SMS if we only hold a number.\n\nA patient we cannot reach by either is not dropped — they go to the call centre\nqueue at the bottom of the canvas.",
+        "height": 300,
+        "width": 560,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1400,
+        -820
+      ],
+      "id": "db51f9a6-e578-5c10-ba27-2c24e14a5f7f",
+      "name": "Sticky Note reminders"
+    },
+    {
+      "parameters": {
+        "content": "## 2 — After the clinic: attended or not?\n\nRuns at **19:00**, once the OPD sessions are over. It does not decide who turned\nup — the card room does, by setting `status` on each row to `ATTENDED`,\n`NO_SHOW` or `CANCELLED`. This only reads that column and acts on it.\n\n**Attended** → an invitation to the health education centre mapped to that clinic.\n**Did not attend** → the next free slot in that clinic, offered by message.\n**Still unmarked at 19:00** → one e-mail to the OPD focal person. No patient is\nmessaged on a guess.",
+        "height": 340,
+        "width": 560,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1400,
+        -460
+      ],
+      "id": "6ed0fdac-5425-5b5e-921a-d6f0633c2c2b",
+      "name": "Sticky Note close"
+    },
+    {
+      "parameters": {
+        "content": "## 3 — What the patient replies\n\nOne Telegram bot, plus a webhook for the SMS gateway's inbound callback.\n\n`1` confirms the slot that was held · `2` asks for a call · `STOP` / `ተወኝ` ends\nreminders. Anything else the bot cannot read is handed to the call centre with a\nline saying so — it never guesses, and it never answers a clinical question.",
+        "height": 280,
+        "width": 560,
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1400,
+        180
+      ],
+      "id": "e870b1d7-5049-55a4-a1c3-a3362d76392d",
+      "name": "Sticky Note inbound"
+    },
+    {
+      "parameters": {
+        "content": "## 4 — One way out\n\nEvery message in this workflow leaves through here, so there is one place to\nchange the channel, and one log.\n\nTelegram and SMS are both set to carry on past an error: a stale chat id or a\ndead number must not stop the rest of the run. That makes `Outbound` a record of\nwhat was **attempted**, not of what was delivered.",
+        "height": 300,
+        "width": 420,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        60,
+        -340
+      ],
+      "id": "d7d60607-7f2f-5d12-ae29-630dc79e1b3a",
+      "name": "Sticky Note send"
+    },
+    {
+      "parameters": {
+        "content": "## 5 — The call centre\n\nEverything the bot will not do itself lands on the `CallQueue` tab: patients with\nno phone and no Telegram, a second missed appointment, a request to be called,\nand any message the bot could not read. One e-mail per run, not per patient.",
+        "height": 220,
+        "width": 640,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        280,
+        720
+      ],
+      "id": "8e73e4c0-36e7-58b7-ba50-e696dc754680",
+      "name": "Sticky Note callcentre"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7,16 * * *"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -1360,
+        -640
+      ],
+      "id": "fd71773a-e5f6-5611-b693-9b486100b954",
+      "name": "Every day 07:00 and 16:00",
+      "notesInFlow": true,
+      "notes": "07:00 today's list · 16:00 tomorrow's list"
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_APPOINTMENTS_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Clinics",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -1140,
+        -640
+      ],
+      "id": "7a48aab7-352c-522f-b5fc-a700d3a2dd61",
+      "name": "Read clinic directory",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "Room, block, clinic days and prep note"
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_APPOINTMENTS_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Appointments",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -920,
+        -640
+      ],
+      "id": "fb1f4508-3ee9-5354-8d42-4206ecd2fa21",
+      "name": "Read appointments",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "Whole tab — filtered by date in the next node",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// ── Configuration — the same block is pasted into every Code node ──────────\n// Replace the placeholders before you activate this workflow.\nconst HOSPITAL_NAME     = 'Eka Kotebe General Hospital';\nconst HOSPITAL_NAME_AM  = 'ኤካ ኮተቤ ጠቅላላ ሆስፒታል';\nconst CALL_CENTER_PHONE = 'YOUR_CALL_CENTER_NUMBER';\nconst ARRIVE_EARLY_MIN  = 30;   // how early patients are asked to arrive\nconst MAX_SMS_ATTEMPTS  = 2;    // misses handled by message before a human calls\nconst REBOOK_LEAD_DAYS  = 2;    // earliest a proposed new slot may fall\n// ───────────────────────────────────────────────────────────────────────────\n\nconst EC_MONTHS_AM = ['መስከረም', 'ጥቅምት', 'ኅዳር', 'ታኅሣሥ', 'ጥር', 'የካቲት', 'መጋቢት',\n  'ሚያዝያ', 'ግንቦት', 'ሰኔ', 'ሐምሌ', 'ነሐሴ', 'ጳጉሜን'];\nconst EC_MONTHS_EN = ['Meskerem', 'Tikimt', 'Hidar', 'Tahsas', 'Tir', 'Yekatit',\n  'Megabit', 'Miazia', 'Ginbot', 'Sene', 'Hamle', 'Nehase', 'Pagume'];\nconst WD_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];\nconst WD_AM = ['ሰኞ', 'ማክሰኞ', 'ረቡዕ', 'ሐሙስ', 'ዓርብ', 'ቅዳሜ', 'እሑድ'];\n\n// Gregorian → Ethiopian (Amete Mihret). Used only to print dates patients read.\nfunction gregToJdn(y, m, d) {\n  const a = Math.floor((14 - m) / 12);\n  const yy = y + 4800 - a;\n  const mm = m + 12 * a - 3;\n  return d + Math.floor((153 * mm + 2) / 5) + 365 * yy + Math.floor(yy / 4)\n    - Math.floor(yy / 100) + Math.floor(yy / 400) - 32045;\n}\nfunction toEthiopian(iso) {\n  const [y, m, d] = String(iso).split('-').map(Number);\n  const jdn = gregToJdn(y, m, d);\n  const OFFSET = 1723856;\n  const r = (jdn - OFFSET) % 1461;\n  const n = (r % 365) + 365 * Math.floor(r / 1460);\n  return {\n    year: 4 * Math.floor((jdn - OFFSET) / 1461) + Math.floor(r / 365) - Math.floor(r / 1460),\n    month: Math.floor(n / 30) + 1,\n    day: (n % 30) + 1,\n  };\n}\nfunction dateLabel(iso, lang) {\n  if (!iso || !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(iso))) return String(iso || '');\n  const e = toEthiopian(iso);\n  const names = lang === 'am' ? EC_MONTHS_AM : EC_MONTHS_EN;\n  return `${names[e.month - 1]} ${e.day} ${e.year} (${iso})`;\n}\nfunction weekdayIndex(iso) {           // 0 = Mon … 6 = Sun\n  const [y, m, d] = String(iso).split('-').map(Number);\n  return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;\n}\nfunction addDays(iso, n) {\n  const [y, m, d] = String(iso).split('-').map(Number);\n  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);\n}\nfunction weekdayLabel(name, lang) {\n  const i = WD_EN.findIndex(w => w.toLowerCase() === String(name).slice(0, 3).toLowerCase());\n  if (i < 0) return String(name || '');\n  return lang === 'am' ? WD_AM[i] : WD_EN[i];\n}\n\n// Ethiopian numbers come in as 09…, 2519…, +2519… and sometimes 9… — one shape.\nfunction normPhone(p) {\n  const s = String(p == null ? '' : p).replace(/[^\\d+]/g, '');\n  if (!s) return '';\n  if (s.startsWith('+')) return s;\n  if (s.startsWith('251')) return '+' + s;\n  if (s.startsWith('0')) return '+251' + s.slice(1);\n  if (s.length === 9 && /^[79]/.test(s)) return '+251' + s;\n  return s;\n}\nconst yes  = v => String(v == null ? '' : v).trim().toUpperCase() === 'YES';\nconst trim = v => String(v == null ? '' : v).trim();\nconst lang = row => (trim(row.language).toLowerCase() === 'am' ? 'am' : 'en');\nconst sep = L => (L === 'am' ? '፣ ' : ', ');\n\n// Telegram when we have a chat id, SMS when we have a number, otherwise nobody\n// can be reached by message and the call centre has to pick the patient up.\nfunction pickChannel(row) {\n  const chat = trim(row.telegram_chat_id);\n  const phone = normPhone(row.phone);\n  const pref = trim(row.channel).toLowerCase();\n  if (pref === 'telegram' && chat) return { channel: 'telegram', to: chat };\n  if (pref === 'sms' && phone) return { channel: 'sms', to: phone };\n  if (chat) return { channel: 'telegram', to: chat };\n  if (phone) return { channel: 'sms', to: phone };\n  return { channel: 'none', to: '' };\n}\n\n// ── Who needs a reminder? ──────────────────────────────────────────────────\n// Runs 07:00 (today's list) and 16:00 (tomorrow's list), Addis time.\nconst appts   = $input.all().map(i => i.json);\nconst clinics = $('Read clinic directory').all().map(i => i.json);\nconst now     = $now;                       // Luxon, in the workflow timezone\nconst sentAt  = now.toISO();\n\nconst before14 = now.hour < 14;\nconst targetDate = before14 ? now.toFormat('yyyy-MM-dd')\n                            : now.plus({ days: 1 }).toFormat('yyyy-MM-dd');\nconst slot = before14 ? 'same-day' : 'day-before';\nconst token = `${targetDate}/${slot}`;\n\nconst clinicOf = a => clinics.find(c => trim(c.clinic_code) === trim(a.clinic_code)) || null;\n\nconst out = [];\nfor (const a of appts) {\n  if (trim(a.appointment_date) !== targetDate) continue;\n\n  const status = trim(a.status).toUpperCase();\n  if (status && !['BOOKED', 'RESCHEDULED'].includes(status)) continue;\n  if (!yes(a.consent)) continue;                       // no consent, no message\n  if (trim(a.reminder_sent).includes(token)) continue; // already sent this one\n\n  const c = clinicOf(a);\n  const L = lang(a);\n  const name = trim(a.patient_name) || (L === 'am' ? 'የተከበሩ ታካሚ' : 'Patient');\n  const clinicName = c ? (L === 'am' && trim(c.clinic_name_am) ? trim(c.clinic_name_am)\n                                                               : trim(c.clinic_name))\n                       : trim(a.clinic_code);\n  const room = c ? [trim(c.opd_block), trim(c.room)].filter(Boolean).join(' ') : '';\n  const where = room ? clinicName + sep(L) + room : clinicName;\n  const time = trim(a.appointment_time);\n  const prep = c ? (L === 'am' ? trim(c.prep_note_am) || trim(c.prep_note) : trim(c.prep_note)) : '';\n  const when = dateLabel(targetDate, L);\n\n  let text;\n  if (L === 'am') {\n    const day = slot === 'same-day' ? 'ዛሬ' : `ነገ ${when}`;\n    text = `ሰላም ${name}። ${day} ${time} ላይ ቀጠሮ አለዎት።`\n      + `\\nቦታ፦ ${where}።`\n      + `\\nእባክዎ ${ARRIVE_EARLY_MIN} ደቂቃ ቀድመው ይድረሱ፤ ካርድዎንና የሚወስዷቸውን መድኃኒቶች ይዘው ይምጡ።`\n      + (prep ? ` ${prep}` : '')\n      + ` መምጣት ካልቻሉ በ${CALL_CENTER_PHONE} ይደውሉ።`\n      + `\\n\\nይህ ከ${HOSPITAL_NAME_AM} የተላከ ራስ-ሰር ማስታወሻ ነው።`;\n  } else {\n    const day = slot === 'same-day' ? 'today' : `tomorrow, ${when}`;\n    text = `Hello ${name}. You have an appointment ${day} at ${time} in ${where}.`\n      + ` Please arrive ${ARRIVE_EARLY_MIN} minutes early, and bring your card and the medicines you are taking.`\n      + (prep ? ` ${prep}` : '')\n      + ` If you cannot come, call ${CALL_CENTER_PHONE}.`\n      + `\\n\\nAutomated reminder from ${HOSPITAL_NAME}.`;\n  }\n\n  const ch = pickChannel(a);\n  const existing = trim(a.reminder_sent);\n\n  out.push({\n    appointment_id: trim(a.appointment_id),\n    mrn: trim(a.mrn),\n    patient_name: name,\n    phone: normPhone(a.phone),\n    telegram_chat_id: trim(a.telegram_chat_id),\n    language: L,\n    clinic_code: trim(a.clinic_code),\n    clinic_name: clinicName,\n    room: where,\n    appointment_date: targetDate,\n    appointment_time: time,\n    kind: 'reminder',\n    channel: ch.channel,\n    to: ch.to,\n    text,\n    sent_at: sentAt,\n    reminder_sent_value: existing ? `${existing},${token}` : token,\n    attempts: Number(a.no_show_attempts || 0),\n    new_date: '',\n    new_time: '',\n    reason: ch.channel === 'none'\n      ? 'No Telegram id and no phone number on file — reminder could not be sent'\n      : '',\n    priority: ch.channel === 'none' ? 'normal' : '',\n  });\n}\n\nreturn out.map(json => ({ json }));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -700,
+        -640
+      ],
+      "id": "c2634443-f86e-5f02-86e1-feb0285d2574",
+      "name": "Who needs a reminder?",
+      "notesInFlow": true,
+      "notes": "Consent checked here, and nothing is sent twice"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 19 * * *"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -1360,
+        -260
+      ],
+      "id": "f48f30b5-d8c6-55cf-a273-d82a256d8131",
+      "name": "Every day 19:00",
+      "notesInFlow": true,
+      "notes": "After the last OPD session"
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_APPOINTMENTS_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Clinics",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -1140,
+        -260
+      ],
+      "id": "16a93bd0-02b9-565c-b15a-a0fa56fd7869",
+      "name": "Read clinic slots",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "clinic_days + slot_times are what a new slot is offered from"
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_APPOINTMENTS_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "EducationCenters",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -920,
+        -260
+      ],
+      "id": "45534de2-aa3c-5984-8419-99c62c810a97",
+      "name": "Read education centres",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "Topic, session day and time per centre",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_APPOINTMENTS_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Appointments",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -700,
+        -260
+      ],
+      "id": "ad5c6fc5-da34-57b4-bb44-9952f8fea281",
+      "name": "Read today's clinic",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "status is set by the card room, not by this workflow",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// ── Configuration — the same block is pasted into every Code node ──────────\n// Replace the placeholders before you activate this workflow.\nconst HOSPITAL_NAME     = 'Eka Kotebe General Hospital';\nconst HOSPITAL_NAME_AM  = 'ኤካ ኮተቤ ጠቅላላ ሆስፒታል';\nconst CALL_CENTER_PHONE = 'YOUR_CALL_CENTER_NUMBER';\nconst ARRIVE_EARLY_MIN  = 30;   // how early patients are asked to arrive\nconst MAX_SMS_ATTEMPTS  = 2;    // misses handled by message before a human calls\nconst REBOOK_LEAD_DAYS  = 2;    // earliest a proposed new slot may fall\n// ───────────────────────────────────────────────────────────────────────────\n\nconst EC_MONTHS_AM = ['መስከረም', 'ጥቅምት', 'ኅዳር', 'ታኅሣሥ', 'ጥር', 'የካቲት', 'መጋቢት',\n  'ሚያዝያ', 'ግንቦት', 'ሰኔ', 'ሐምሌ', 'ነሐሴ', 'ጳጉሜን'];\nconst EC_MONTHS_EN = ['Meskerem', 'Tikimt', 'Hidar', 'Tahsas', 'Tir', 'Yekatit',\n  'Megabit', 'Miazia', 'Ginbot', 'Sene', 'Hamle', 'Nehase', 'Pagume'];\nconst WD_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];\nconst WD_AM = ['ሰኞ', 'ማክሰኞ', 'ረቡዕ', 'ሐሙስ', 'ዓርብ', 'ቅዳሜ', 'እሑድ'];\n\n// Gregorian → Ethiopian (Amete Mihret). Used only to print dates patients read.\nfunction gregToJdn(y, m, d) {\n  const a = Math.floor((14 - m) / 12);\n  const yy = y + 4800 - a;\n  const mm = m + 12 * a - 3;\n  return d + Math.floor((153 * mm + 2) / 5) + 365 * yy + Math.floor(yy / 4)\n    - Math.floor(yy / 100) + Math.floor(yy / 400) - 32045;\n}\nfunction toEthiopian(iso) {\n  const [y, m, d] = String(iso).split('-').map(Number);\n  const jdn = gregToJdn(y, m, d);\n  const OFFSET = 1723856;\n  const r = (jdn - OFFSET) % 1461;\n  const n = (r % 365) + 365 * Math.floor(r / 1460);\n  return {\n    year: 4 * Math.floor((jdn - OFFSET) / 1461) + Math.floor(r / 365) - Math.floor(r / 1460),\n    month: Math.floor(n / 30) + 1,\n    day: (n % 30) + 1,\n  };\n}\nfunction dateLabel(iso, lang) {\n  if (!iso || !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(iso))) return String(iso || '');\n  const e = toEthiopian(iso);\n  const names = lang === 'am' ? EC_MONTHS_AM : EC_MONTHS_EN;\n  return `${names[e.month - 1]} ${e.day} ${e.year} (${iso})`;\n}\nfunction weekdayIndex(iso) {           // 0 = Mon … 6 = Sun\n  const [y, m, d] = String(iso).split('-').map(Number);\n  return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;\n}\nfunction addDays(iso, n) {\n  const [y, m, d] = String(iso).split('-').map(Number);\n  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);\n}\nfunction weekdayLabel(name, lang) {\n  const i = WD_EN.findIndex(w => w.toLowerCase() === String(name).slice(0, 3).toLowerCase());\n  if (i < 0) return String(name || '');\n  return lang === 'am' ? WD_AM[i] : WD_EN[i];\n}\n\n// Ethiopian numbers come in as 09…, 2519…, +2519… and sometimes 9… — one shape.\nfunction normPhone(p) {\n  const s = String(p == null ? '' : p).replace(/[^\\d+]/g, '');\n  if (!s) return '';\n  if (s.startsWith('+')) return s;\n  if (s.startsWith('251')) return '+' + s;\n  if (s.startsWith('0')) return '+251' + s.slice(1);\n  if (s.length === 9 && /^[79]/.test(s)) return '+251' + s;\n  return s;\n}\nconst yes  = v => String(v == null ? '' : v).trim().toUpperCase() === 'YES';\nconst trim = v => String(v == null ? '' : v).trim();\nconst lang = row => (trim(row.language).toLowerCase() === 'am' ? 'am' : 'en');\nconst sep = L => (L === 'am' ? '፣ ' : ', ');\n\n// Telegram when we have a chat id, SMS when we have a number, otherwise nobody\n// can be reached by message and the call centre has to pick the patient up.\nfunction pickChannel(row) {\n  const chat = trim(row.telegram_chat_id);\n  const phone = normPhone(row.phone);\n  const pref = trim(row.channel).toLowerCase();\n  if (pref === 'telegram' && chat) return { channel: 'telegram', to: chat };\n  if (pref === 'sms' && phone) return { channel: 'sms', to: phone };\n  if (chat) return { channel: 'telegram', to: chat };\n  if (phone) return { channel: 'sms', to: phone };\n  return { channel: 'none', to: '' };\n}\n\n// ── Close the clinic day ───────────────────────────────────────────────────\n// Runs at 19:00, after the OPD sessions are over. Reads how the card room\n// marked each of today's appointments and decides what each patient gets:\n//   ATTENDED → a health-education referral   NO_SHOW → a rebooking offer\n//   nothing marked → the OPD focal person is told, no patient is messaged.\nconst appts    = $input.all().map(i => i.json);\nconst clinics  = $('Read clinic slots').all().map(i => i.json);\nconst centres  = $('Read education centres').all().map(i => i.json);\nconst now      = $now;\nconst sentAt   = now.toISO();\nconst today    = now.toFormat('yyyy-MM-dd');\n\nconst clinicOf = a => clinics.find(c => trim(c.clinic_code) === trim(a.clinic_code)) || null;\nconst centreOf = c => {\n  if (!c) return null;\n  const code = trim(c.education_center_code);\n  if (!code) return null;\n  return centres.find(e => trim(e.center_code) === code) || null;\n};\n\n// Next session this clinic actually runs, at least REBOOK_LEAD_DAYS from now.\nfunction nextSlot(c, fromIso) {\n  if (!c) return null;\n  const days = trim(c.clinic_days).split(/[,/]/).map(s => s.trim()).filter(Boolean);\n  const times = trim(c.slot_times).split(/[,/]/).map(s => s.trim()).filter(Boolean);\n  if (!days.length || !times.length) return null;\n  const wanted = days\n    .map(d => WD_EN.findIndex(w => w.toLowerCase() === d.slice(0, 3).toLowerCase()))\n    .filter(i => i >= 0);\n  if (!wanted.length) return null;\n  for (let n = REBOOK_LEAD_DAYS; n <= 60; n++) {\n    const iso = addDays(fromIso, n);\n    if (wanted.includes(weekdayIndex(iso))) return { date: iso, time: times[0] };\n  }\n  return null;\n}\n\nconst out = [];\nconst unmarked = [];\n\nfor (const a of appts) {\n  if (trim(a.appointment_date) !== today) continue;\n  const status = trim(a.status).toUpperCase();\n  if (status === 'CANCELLED') continue;\n\n  const c = clinicOf(a);\n  const L = lang(a);\n  const name = trim(a.patient_name) || (L === 'am' ? 'የተከበሩ ታካሚ' : 'Patient');\n  const clinicName = c ? (L === 'am' && trim(c.clinic_name_am) ? trim(c.clinic_name_am)\n                                                               : trim(c.clinic_name))\n                       : trim(a.clinic_code);\n  const room = c ? [trim(c.opd_block), trim(c.room)].filter(Boolean).join(' ') : '';\n\n  const base = {\n    appointment_id: trim(a.appointment_id),\n    mrn: trim(a.mrn),\n    patient_name: name,\n    phone: normPhone(a.phone),\n    telegram_chat_id: trim(a.telegram_chat_id),\n    language: L,\n    clinic_code: trim(a.clinic_code),\n    clinic_name: clinicName,\n    room,\n    appointment_date: today,\n    appointment_time: trim(a.appointment_time),\n    sent_at: sentAt,\n    reminder_sent_value: trim(a.reminder_sent),\n    new_date: '',\n    new_time: '',\n    reason: '',\n    priority: '',\n    attempts: Number(a.no_show_attempts || 0),\n    education_center: '',\n    education_topic: '',\n  };\n\n  // ── Attended: hand the patient on to a health education centre ──────────\n  if (status === 'ATTENDED') {\n    if (!yes(a.consent)) continue;\n    if (trim(a.health_ed_sent)) continue;          // already referred\n    const e = centreOf(c);\n    if (!e) continue;                              // clinic has no centre mapped\n    const topic = L === 'am' && trim(e.topic_am) ? trim(e.topic_am) : trim(e.topic);\n    const centreName = L === 'am' && trim(e.center_name_am) ? trim(e.center_name_am)\n                                                            : trim(e.center_name);\n    const day = weekdayLabel(trim(e.session_day), L);\n    const stime = trim(e.session_time);\n    const where = [centreName, trim(e.location)].filter(Boolean).join(sep(L));\n    const phone = trim(e.phone) || CALL_CENTER_PHONE;\n\n    const text = L === 'am'\n      ? `ሰላም ${name}። ዛሬ ለቀጠሮዎ ስለመጡ እናመሰግናለን።`\n        + `\\nነፃ የጤና ትምህርት፦ ስለ${topic}።`\n        + `\\nጊዜ፦ በየ${day} ${stime}።`\n        + `\\nቦታ፦ ${where}።`\n        + `\\nአስቀድሞ መመዝገብ አያስፈልግም። ጥያቄ ካለዎት በ${phone} ይደውሉ።`\n        + `\\n\\nይህ ራስ-ሰር መልዕክት ነው፤ የሕክምና ምክር አይሰጥም።`\n      : `Hello ${name}. Thank you for coming to your appointment today.`\n        + ` ${where} runs a free health education session on ${topic} every ${day} at ${stime}.`\n        + ` No registration is needed. If you have questions, call ${phone}.`\n        + `\\n\\nThis is an automated message and does not give medical advice.`;\n\n    const ch = pickChannel(a);\n    if (ch.channel === 'none') continue;           // nothing to chase for this\n    out.push({ ...base, outcome: 'attended', kind: 'health_education',\n      channel: ch.channel, to: ch.to, text,\n      education_center: trim(e.center_name), education_topic: trim(e.topic) });\n    continue;\n  }\n\n  // ── Did not attend: offer a new slot, or hand to the call centre ────────\n  if (['NO_SHOW', 'NOSHOW', 'NO SHOW', 'DNA', 'MISSED'].includes(status)) {\n    const attempts = Number(a.no_show_attempts || 0) + 1;\n    const slot = nextSlot(c, today);\n    const ch = yes(a.consent) ? pickChannel(a) : { channel: 'none', to: '' };\n\n    // Two missed appointments, no proposed slot, or no way to reach them:\n    // a person calls. The bot stops here on purpose.\n    if (attempts > MAX_SMS_ATTEMPTS || !slot || ch.channel === 'none') {\n      out.push({ ...base, outcome: 'no_show', kind: 'rebooking',\n        channel: 'none', to: '', text: '',\n        attempts,\n        new_date: slot ? slot.date : '',\n        new_time: slot ? slot.time : '',\n        priority: attempts > MAX_SMS_ATTEMPTS ? 'high' : 'normal',\n        reason: attempts > MAX_SMS_ATTEMPTS\n          ? `Missed ${attempts} appointments — needs a call, not another message`\n          : (!slot ? 'No clinic days or slot times configured — rebook by hand'\n                   : 'No consent, Telegram id or phone number on file') });\n      continue;\n    }\n\n    const when = dateLabel(slot.date, L);\n    const where = room ? clinicName + sep(L) + room : clinicName;\n    const text = L === 'am'\n      ? `ሰላም ${name}። ዛሬ የነበረዎትን ቀጠሮ አላገኘንዎትም።`\n        + `\\nአዲስ ቀጠሮ ተይዞልዎታል፦ ${when} ${slot.time}።`\n        + `\\nቦታ፦ ${where}።`\n        + `\\n\\nለማረጋገጥ 1 ብለው ይመልሱ። በስልክ እንድንደውልልዎ 2 ብለው ይመልሱ።`\n        + ` ወይም በ${CALL_CENTER_PHONE} ይደውሉ።`\n      : `Hello ${name}. We did not see you at your ${clinicName} appointment today.`\n        + ` We have held a new one for you on ${when} at ${slot.time}, ${where}.`\n        + `\\n\\nReply 1 to confirm it. Reply 2 and we will call you.`\n        + ` Or call ${CALL_CENTER_PHONE}.`;\n\n    out.push({ ...base, outcome: 'no_show', kind: 'rebooking',\n      channel: ch.channel, to: ch.to, text,\n      attempts, new_date: slot.date, new_time: slot.time });\n    continue;\n  }\n\n  // ── Nobody marked this row ──────────────────────────────────────────────\n  unmarked.push(a);\n}\n\n// One e-mail to the OPD focal person, not one per row.\nif (unmarked.length) {\n  out.push({\n    outcome: 'unmarked',\n    kind: 'unmarked',\n    appointment_id: '',\n    appointment_date: today,\n    unmarked_count: unmarked.length,\n    unmarked_list: unmarked\n      .map(a => `· ${trim(a.appointment_id)} — ${trim(a.patient_name)} — ${trim(a.clinic_code)} ${trim(a.appointment_time)}`)\n      .join('\\n'),\n    sent_at: sentAt,\n  });\n}\n\nreturn out.map(json => ({ json }));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -480,
+        -260
+      ],
+      "id": "2cf6e17c-9f51-5ef9-9b23-04cde8750471",
+      "name": "Close the clinic day",
+      "notesInFlow": true,
+      "notes": "Builds the referral, the rebooking offer, or the escalation"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "ce976eb2-04f6-5733-8e42-087a2b7c141d",
+                    "leftValue": "={{ $json.outcome }}",
+                    "rightValue": "attended",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "attended"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "4405dcec-4b0f-5c7d-8aa2-8d6493585de6",
+                    "leftValue": "={{ $json.outcome }}",
+                    "rightValue": "no_show",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "no_show"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "not marked"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        -260,
+        -260
+      ],
+      "id": "a37c9f32-b5cb-5a08-ba12-976e389861fe",
+      "name": "Attended?",
+      "notesInFlow": true,
+      "notes": "The diamond: came · did not come · nobody said"
+    },
+    {
+      "parameters": {
+        "sendTo": "opd.focal@ekakotebe.example",
+        "subject": "={{ $json.unmarked_count }} OPD appointment(s) unmarked for {{ $json.appointment_date }}",
+        "emailType": "text",
+        "message": "=Nobody marked these appointments attended or missed, so no reminder, referral or rebooking went out for them:\n\n{{ $json.unmarked_list }}\n\nSet the status column on each row to ATTENDED, NO_SHOW or CANCELLED. Rows marked before tomorrow's 19:00 run are picked up then.\n\nAutomated message from the OPD appointment workflow.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        -40,
+        -440
+      ],
+      "id": "5bf3694a-00a2-5d03-8d1c-1bc8640c379d",
+      "name": "E-mail OPD focal person",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "One e-mail for the whole day, not one per row"
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -1360,
+        260
+      ],
+      "id": "0d548283-0a44-5828-8cd7-6a1196870a80",
+      "name": "Patient reply (Telegram)",
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram appointment bot"
+        }
+      },
+      "webhookId": "d7a54f7c-8a58-5dff-956f-9d312e48bf2b"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "opd-sms-reply",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1360,
+        440
+      ],
+      "id": "1fd972dc-9165-594d-bd3b-52eacdc2d0c4",
+      "name": "Patient reply (SMS gateway)",
+      "webhookId": "6b0d0439-871c-517a-aa7a-34c6cee46dbf",
+      "notesInFlow": true,
+      "notes": "Point the gateway inbound callback here"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ── Configuration — the same block is pasted into every Code node ──────────\n// Replace the placeholders before you activate this workflow.\nconst HOSPITAL_NAME     = 'Eka Kotebe General Hospital';\nconst HOSPITAL_NAME_AM  = 'ኤካ ኮተቤ ጠቅላላ ሆስፒታል';\nconst CALL_CENTER_PHONE = 'YOUR_CALL_CENTER_NUMBER';\nconst ARRIVE_EARLY_MIN  = 30;   // how early patients are asked to arrive\nconst MAX_SMS_ATTEMPTS  = 2;    // misses handled by message before a human calls\nconst REBOOK_LEAD_DAYS  = 2;    // earliest a proposed new slot may fall\n// ───────────────────────────────────────────────────────────────────────────\n\nconst EC_MONTHS_AM = ['መስከረም', 'ጥቅምት', 'ኅዳር', 'ታኅሣሥ', 'ጥር', 'የካቲት', 'መጋቢት',\n  'ሚያዝያ', 'ግንቦት', 'ሰኔ', 'ሐምሌ', 'ነሐሴ', 'ጳጉሜን'];\nconst EC_MONTHS_EN = ['Meskerem', 'Tikimt', 'Hidar', 'Tahsas', 'Tir', 'Yekatit',\n  'Megabit', 'Miazia', 'Ginbot', 'Sene', 'Hamle', 'Nehase', 'Pagume'];\nconst WD_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];\nconst WD_AM = ['ሰኞ', 'ማክሰኞ', 'ረቡዕ', 'ሐሙስ', 'ዓርብ', 'ቅዳሜ', 'እሑድ'];\n\n// Gregorian → Ethiopian (Amete Mihret). Used only to print dates patients read.\nfunction gregToJdn(y, m, d) {\n  const a = Math.floor((14 - m) / 12);\n  const yy = y + 4800 - a;\n  const mm = m + 12 * a - 3;\n  return d + Math.floor((153 * mm + 2) / 5) + 365 * yy + Math.floor(yy / 4)\n    - Math.floor(yy / 100) + Math.floor(yy / 400) - 32045;\n}\nfunction toEthiopian(iso) {\n  const [y, m, d] = String(iso).split('-').map(Number);\n  const jdn = gregToJdn(y, m, d);\n  const OFFSET = 1723856;\n  const r = (jdn - OFFSET) % 1461;\n  const n = (r % 365) + 365 * Math.floor(r / 1460);\n  return {\n    year: 4 * Math.floor((jdn - OFFSET) / 1461) + Math.floor(r / 365) - Math.floor(r / 1460),\n    month: Math.floor(n / 30) + 1,\n    day: (n % 30) + 1,\n  };\n}\nfunction dateLabel(iso, lang) {\n  if (!iso || !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(iso))) return String(iso || '');\n  const e = toEthiopian(iso);\n  const names = lang === 'am' ? EC_MONTHS_AM : EC_MONTHS_EN;\n  return `${names[e.month - 1]} ${e.day} ${e.year} (${iso})`;\n}\nfunction weekdayIndex(iso) {           // 0 = Mon … 6 = Sun\n  const [y, m, d] = String(iso).split('-').map(Number);\n  return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;\n}\nfunction addDays(iso, n) {\n  const [y, m, d] = String(iso).split('-').map(Number);\n  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);\n}\nfunction weekdayLabel(name, lang) {\n  const i = WD_EN.findIndex(w => w.toLowerCase() === String(name).slice(0, 3).toLowerCase());\n  if (i < 0) return String(name || '');\n  return lang === 'am' ? WD_AM[i] : WD_EN[i];\n}\n\n// Ethiopian numbers come in as 09…, 2519…, +2519… and sometimes 9… — one shape.\nfunction normPhone(p) {\n  const s = String(p == null ? '' : p).replace(/[^\\d+]/g, '');\n  if (!s) return '';\n  if (s.startsWith('+')) return s;\n  if (s.startsWith('251')) return '+' + s;\n  if (s.startsWith('0')) return '+251' + s.slice(1);\n  if (s.length === 9 && /^[79]/.test(s)) return '+251' + s;\n  return s;\n}\nconst yes  = v => String(v == null ? '' : v).trim().toUpperCase() === 'YES';\nconst trim = v => String(v == null ? '' : v).trim();\nconst lang = row => (trim(row.language).toLowerCase() === 'am' ? 'am' : 'en');\nconst sep = L => (L === 'am' ? '፣ ' : ', ');\n\n// Telegram when we have a chat id, SMS when we have a number, otherwise nobody\n// can be reached by message and the call centre has to pick the patient up.\nfunction pickChannel(row) {\n  const chat = trim(row.telegram_chat_id);\n  const phone = normPhone(row.phone);\n  const pref = trim(row.channel).toLowerCase();\n  if (pref === 'telegram' && chat) return { channel: 'telegram', to: chat };\n  if (pref === 'sms' && phone) return { channel: 'sms', to: phone };\n  if (chat) return { channel: 'telegram', to: chat };\n  if (phone) return { channel: 'sms', to: phone };\n  return { channel: 'none', to: '' };\n}\n\n// ── Normalise reply ────────────────────────────────────────────────────────\n// Two doors into the same corridor: a Telegram update, or whatever the SMS\n// gateway POSTs to the webhook. Both come out the other side as the same item.\nconst out = [];\nfor (const item of $input.all()) {\n  const j = item.json || {};\n\n  if (j.message && j.message.chat) {                       // Telegram\n    out.push({\n      channel: 'telegram',\n      from_id: String(j.message.chat.id),\n      phone: '',\n      from_name: trim(j.message.from && j.message.from.first_name),\n      text: trim(j.message.text),\n      received_at: $now.toISO(),\n    });\n    continue;\n  }\n\n  const b = j.body || j;                                   // SMS gateway\n  out.push({\n    channel: 'sms',\n    from_id: '',\n    phone: normPhone(b.from || b.msisdn || b.sender || b.originator || ''),\n    from_name: '',\n    text: trim(b.text || b.message || b.content || b.body),\n    received_at: $now.toISO(),\n  });\n}\n\nreturn out.map(json => ({ json }));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1140,
+        340
+      ],
+      "id": "1df88f9f-4590-5050-8858-a8eec552efc7",
+      "name": "Normalise reply",
+      "notesInFlow": true,
+      "notes": "Telegram update or gateway POST — same shape out"
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_APPOINTMENTS_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Clinics",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -920,
+        340
+      ],
+      "id": "1323d492-8015-5041-8ec9-c4f5cc2b6ac4",
+      "name": "Read clinic slots (reply)",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "For the confirmation wording"
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_APPOINTMENTS_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Appointments",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -700,
+        340
+      ],
+      "id": "484d05c1-4907-5734-97e3-5a207fc63127",
+      "name": "Find appointment",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "Matched on chat id, or on the number",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// ── Configuration — the same block is pasted into every Code node ──────────\n// Replace the placeholders before you activate this workflow.\nconst HOSPITAL_NAME     = 'Eka Kotebe General Hospital';\nconst HOSPITAL_NAME_AM  = 'ኤካ ኮተቤ ጠቅላላ ሆስፒታል';\nconst CALL_CENTER_PHONE = 'YOUR_CALL_CENTER_NUMBER';\nconst ARRIVE_EARLY_MIN  = 30;   // how early patients are asked to arrive\nconst MAX_SMS_ATTEMPTS  = 2;    // misses handled by message before a human calls\nconst REBOOK_LEAD_DAYS  = 2;    // earliest a proposed new slot may fall\n// ───────────────────────────────────────────────────────────────────────────\n\nconst EC_MONTHS_AM = ['መስከረም', 'ጥቅምት', 'ኅዳር', 'ታኅሣሥ', 'ጥር', 'የካቲት', 'መጋቢት',\n  'ሚያዝያ', 'ግንቦት', 'ሰኔ', 'ሐምሌ', 'ነሐሴ', 'ጳጉሜን'];\nconst EC_MONTHS_EN = ['Meskerem', 'Tikimt', 'Hidar', 'Tahsas', 'Tir', 'Yekatit',\n  'Megabit', 'Miazia', 'Ginbot', 'Sene', 'Hamle', 'Nehase', 'Pagume'];\nconst WD_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];\nconst WD_AM = ['ሰኞ', 'ማክሰኞ', 'ረቡዕ', 'ሐሙስ', 'ዓርብ', 'ቅዳሜ', 'እሑድ'];\n\n// Gregorian → Ethiopian (Amete Mihret). Used only to print dates patients read.\nfunction gregToJdn(y, m, d) {\n  const a = Math.floor((14 - m) / 12);\n  const yy = y + 4800 - a;\n  const mm = m + 12 * a - 3;\n  return d + Math.floor((153 * mm + 2) / 5) + 365 * yy + Math.floor(yy / 4)\n    - Math.floor(yy / 100) + Math.floor(yy / 400) - 32045;\n}\nfunction toEthiopian(iso) {\n  const [y, m, d] = String(iso).split('-').map(Number);\n  const jdn = gregToJdn(y, m, d);\n  const OFFSET = 1723856;\n  const r = (jdn - OFFSET) % 1461;\n  const n = (r % 365) + 365 * Math.floor(r / 1460);\n  return {\n    year: 4 * Math.floor((jdn - OFFSET) / 1461) + Math.floor(r / 365) - Math.floor(r / 1460),\n    month: Math.floor(n / 30) + 1,\n    day: (n % 30) + 1,\n  };\n}\nfunction dateLabel(iso, lang) {\n  if (!iso || !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(iso))) return String(iso || '');\n  const e = toEthiopian(iso);\n  const names = lang === 'am' ? EC_MONTHS_AM : EC_MONTHS_EN;\n  return `${names[e.month - 1]} ${e.day} ${e.year} (${iso})`;\n}\nfunction weekdayIndex(iso) {           // 0 = Mon … 6 = Sun\n  const [y, m, d] = String(iso).split('-').map(Number);\n  return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;\n}\nfunction addDays(iso, n) {\n  const [y, m, d] = String(iso).split('-').map(Number);\n  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);\n}\nfunction weekdayLabel(name, lang) {\n  const i = WD_EN.findIndex(w => w.toLowerCase() === String(name).slice(0, 3).toLowerCase());\n  if (i < 0) return String(name || '');\n  return lang === 'am' ? WD_AM[i] : WD_EN[i];\n}\n\n// Ethiopian numbers come in as 09…, 2519…, +2519… and sometimes 9… — one shape.\nfunction normPhone(p) {\n  const s = String(p == null ? '' : p).replace(/[^\\d+]/g, '');\n  if (!s) return '';\n  if (s.startsWith('+')) return s;\n  if (s.startsWith('251')) return '+' + s;\n  if (s.startsWith('0')) return '+251' + s.slice(1);\n  if (s.length === 9 && /^[79]/.test(s)) return '+251' + s;\n  return s;\n}\nconst yes  = v => String(v == null ? '' : v).trim().toUpperCase() === 'YES';\nconst trim = v => String(v == null ? '' : v).trim();\nconst lang = row => (trim(row.language).toLowerCase() === 'am' ? 'am' : 'en');\nconst sep = L => (L === 'am' ? '፣ ' : ', ');\n\n// Telegram when we have a chat id, SMS when we have a number, otherwise nobody\n// can be reached by message and the call centre has to pick the patient up.\nfunction pickChannel(row) {\n  const chat = trim(row.telegram_chat_id);\n  const phone = normPhone(row.phone);\n  const pref = trim(row.channel).toLowerCase();\n  if (pref === 'telegram' && chat) return { channel: 'telegram', to: chat };\n  if (pref === 'sms' && phone) return { channel: 'sms', to: phone };\n  if (chat) return { channel: 'telegram', to: chat };\n  if (phone) return { channel: 'sms', to: phone };\n  return { channel: 'none', to: '' };\n}\n\n// ── Match + decide ─────────────────────────────────────────────────────────\n// One inbound message in, exactly one item out, carrying a `route`:\n//   confirm · call_me · optout · unknown\nconst msg     = $('Normalise reply').first().json;\nconst appts   = $input.all().map(i => i.json);\nconst clinics = $('Read clinic slots (reply)').all().map(i => i.json);\nconst sentAt  = $now.toISO();\n\n// Find the patient. Telegram by chat id, SMS by number; most recent first.\nconst candidates = appts.filter(a =>\n  (msg.channel === 'telegram' && msg.from_id && trim(a.telegram_chat_id) === msg.from_id)\n  || (msg.channel === 'sms' && msg.phone && normPhone(a.phone) === msg.phone));\ncandidates.sort((x, y) => trim(y.appointment_date).localeCompare(trim(x.appointment_date)));\nconst row = candidates[0] || null;\n\nconst t = trim(msg.text);\nconst upper = t.toUpperCase();\nconst STOP_WORDS = ['STOP', 'አቁም', 'ተወኝ', 'አያስፈልገኝም'];\nconst YES_WORDS  = ['1', 'YES', 'OK', 'አዎ', 'እሺ', 'ተስማምቻለሁ'];\nconst CALL_WORDS = ['2', 'CALL', 'ደውሉ', 'ደውሉልኝ', 'ስልክ'];\n\nlet route;\nif (STOP_WORDS.some(w => upper === w.toUpperCase())) route = row ? 'optout' : 'unknown';\nelse if (!row) route = 'unknown';\nelse if (YES_WORDS.some(w => upper === w.toUpperCase())) route = 'confirm';\nelse if (CALL_WORDS.some(w => upper === w.toUpperCase())) route = 'call_me';\nelse route = 'unknown';\n\nconst L = row ? lang(row) : 'am';\nconst name = row ? (trim(row.patient_name) || (L === 'am' ? 'የተከበሩ ታካሚ' : 'Patient')) : '';\nconst c = row ? clinics.find(x => trim(x.clinic_code) === trim(row.clinic_code)) : null;\nconst clinicName = c ? (L === 'am' && trim(c.clinic_name_am) ? trim(c.clinic_name_am)\n                                                             : trim(c.clinic_name))\n                     : (row ? trim(row.clinic_code) : '');\nconst room = c ? [trim(c.opd_block), trim(c.room)].filter(Boolean).join(' ') : '';\n\n// A confirmation only means something if a slot was actually offered.\nlet newDate = '', newTime = '';\nif (route === 'confirm') {\n  const held = trim(row.rebooked_to).split(/\\s+/);\n  newDate = held[0] || '';\n  newTime = held[1] || '';\n  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(newDate)) {\n    route = 'call_me';\n    newDate = ''; newTime = '';\n  }\n}\n\nlet text, kind, reason = '', priority = '';\nif (route === 'confirm') {\n  kind = 'confirmation';\n  const when = dateLabel(newDate, L);\n  const where = room ? clinicName + sep(L) + room : clinicName;\n  text = L === 'am'\n    ? `ቀጠሮዎ ተረጋግጧል፦ ${when} ${newTime}።\\nቦታ፦ ${where}።\\nእባክዎ ${ARRIVE_EARLY_MIN} ደቂቃ ቀድመው ይድረሱ። እናመሰግናለን።`\n    : `Your appointment is confirmed: ${when} at ${newTime}, ${where}. Please arrive ${ARRIVE_EARLY_MIN} minutes early. Thank you.`;\n} else if (route === 'call_me') {\n  kind = 'other';\n  reason = 'Patient asked to be called about rebooking';\n  priority = 'normal';\n  text = L === 'am'\n    ? `እሺ። ከ${HOSPITAL_NAME_AM} የጥሪ ማዕከል በቅርቡ ይደውሉልዎታል። አስቸኳይ ከሆነ በ${CALL_CENTER_PHONE} ይደውሉ።`\n    : `Thank you. The ${HOSPITAL_NAME} call centre will ring you shortly. If it is urgent, call ${CALL_CENTER_PHONE}.`;\n} else if (route === 'optout') {\n  kind = 'optout';\n  text = L === 'am'\n    ? `ከእንግዲህ ራስ-ሰር ማስታወሻ አይላክልዎትም። ቀጠሮዎ ግን እንደተያዘ ነው። ለማንኛውም መረጃ በ${CALL_CENTER_PHONE} ይደውሉ።`\n    : `You will not get automated reminders any more. Your appointment is still booked. For anything else, call ${CALL_CENTER_PHONE}.`;\n} else {\n  kind = 'other';\n  reason = 'Message to the appointment line that the bot could not match or read';\n  priority = 'normal';\n  text = L === 'am'\n    ? `ይህ የ${HOSPITAL_NAME_AM} ራስ-ሰር የቀጠሮ መስመር ነው፤ መልዕክትዎን የሚያነብ ሰው የለም። እባክዎ በ${CALL_CENTER_PHONE} ይደውሉ።`\n    : `This is the ${HOSPITAL_NAME} automated appointment line — nobody reads messages here. Please call ${CALL_CENTER_PHONE}.`;\n}\n\n// An unmatched sender's words are never stored; a 1, a 2 or a STOP is.\nconst textIn = route === 'unknown' ? '' : t;\n\nreturn [{\n  json: {\n    route,\n    kind,\n    channel: msg.channel,\n    to: msg.channel === 'telegram' ? msg.from_id : msg.phone,\n    telegram_chat_id: msg.channel === 'telegram' ? msg.from_id : '',\n    phone: msg.phone || (row ? normPhone(row.phone) : ''),\n    text,\n    text_in: textIn,\n    received_at: msg.received_at,\n    sent_at: sentAt,\n    language: L,\n    appointment_id: row ? trim(row.appointment_id) : '',\n    mrn: row ? trim(row.mrn) : '',\n    patient_name: name,\n    clinic_code: row ? trim(row.clinic_code) : '',\n    clinic_name: clinicName,\n    room,\n    appointment_date: row ? trim(row.appointment_date) : '',\n    appointment_time: row ? trim(row.appointment_time) : '',\n    new_date: newDate,\n    new_time: newTime,\n    attempts: row ? Number(row.no_show_attempts || 0) : 0,\n    reason,\n    priority,\n    reminder_sent_value: '',\n  },\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -480,
+        340
+      ],
+      "id": "83d53f5e-aabc-5224-9e07-b29bdaea8a30",
+      "name": "Match + decide",
+      "notesInFlow": true,
+      "notes": "confirm · call_me · optout · unknown"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_APPOINTMENTS_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Responses",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $json.received_at }}",
+            "channel": "={{ $json.channel }}",
+            "from": "={{ $json.to }}",
+            "appointment_id": "={{ $json.appointment_id }}",
+            "mrn": "={{ $json.mrn }}",
+            "route": "={{ $json.route }}",
+            "text_in": "={{ $json.text_in }}"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "handlingExtraData": "insertInNewColumn"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -260,
+        520
+      ],
+      "id": "1b2411c7-0e80-50c2-80f2-a9b31f1133fd",
+      "name": "Log reply",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "An unmatched sender is logged, what they wrote is not"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "3afc5900-9d23-59fb-b03c-9886dc6f370d",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "confirm",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "confirm"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "e84710b6-e34b-5557-9bf6-f27cb6888829",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "call_me",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "call_me"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "0c3358da-70f2-55c5-85ab-33e505203b97",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "optout",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "optout"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "unknown"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        -260,
+        340
+      ],
+      "id": "53c6be64-72b9-56c0-9216-4139c3e3c9a6",
+      "name": "Reply route",
+      "notesInFlow": true,
+      "notes": "Four answers, no more"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "a5b21cd1-55c7-585c-b8da-97b9e89991af",
+                    "leftValue": "={{ $json.channel }}",
+                    "rightValue": "telegram",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "telegram"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "e1f5efec-7387-5647-91a7-cb30df87395f",
+                    "leftValue": "={{ $json.channel }}",
+                    "rightValue": "sms",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "sms"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "none"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        100,
+        0
+      ],
+      "id": "ef8db78c-fa47-501a-83de-cc627b2573d2",
+      "name": "Channel?",
+      "notesInFlow": true,
+      "notes": "none = nobody can be reached by message"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.to }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        320,
+        -140
+      ],
+      "id": "58ac1073-6363-51bc-b848-a31577d5f558",
+      "name": "Send via Telegram",
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram appointment bot"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_SMS_GATEWAY/api/send",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"to\": \"{{ $json.to }}\",\n  \"message\": {{ JSON.stringify($json.text) }},\n  \"sender\": \"EKA\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        320,
+        100
+      ],
+      "id": "9943fd66-d4e3-5352-9d16-6afc8eeaef86",
+      "name": "Send via SMS",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "SMS gateway"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "notesInFlow": true,
+      "notes": "Replace the URL and body with your gateway"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_APPOINTMENTS_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Outbound",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $('Channel?').item.json.sent_at }}",
+            "appointment_id": "={{ $('Channel?').item.json.appointment_id }}",
+            "mrn": "={{ $('Channel?').item.json.mrn }}",
+            "clinic_code": "={{ $('Channel?').item.json.clinic_code }}",
+            "kind": "={{ $('Channel?').item.json.kind }}",
+            "channel": "={{ $('Channel?').item.json.channel }}",
+            "recipient": "={{ $('Channel?').item.json.to }}",
+            "language": "={{ $('Channel?').item.json.language }}",
+            "message": "={{ $('Channel?').item.json.text }}"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "handlingExtraData": "insertInNewColumn"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        560,
+        160
+      ],
+      "id": "14cf0cf3-86bf-5aaa-92f5-f3a0be979636",
+      "name": "Log message",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "What was attempted — delivery is not confirmed"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "cb7c7e7f-25de-5b61-8660-0083dff22116",
+                    "leftValue": "={{ $('Channel?').item.json.kind }}",
+                    "rightValue": "reminder",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "reminder"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "6ccd2c75-0432-5517-860f-73f8db972ab5",
+                    "leftValue": "={{ $('Channel?').item.json.kind }}",
+                    "rightValue": "health_education",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "health_education"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "d4573197-4d43-58eb-bb65-561ad31e2871",
+                    "leftValue": "={{ $('Channel?').item.json.kind }}",
+                    "rightValue": "rebooking",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "rebooking"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "09003132-7ce3-5d03-b1aa-81f82def8439",
+                    "leftValue": "={{ $('Channel?').item.json.kind }}",
+                    "rightValue": "confirmation",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "confirmation"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "3fdfe000-5b4e-5d50-892e-dfb7c1475467",
+                    "leftValue": "={{ $('Channel?').item.json.kind }}",
+                    "rightValue": "optout",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "optout"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "other"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        560,
+        -140
+      ],
+      "id": "2ba16e32-b679-5f06-99d2-549db1abb90a",
+      "name": "What was sent?",
+      "notesInFlow": true,
+      "notes": "Each kind writes back to a different column"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_APPOINTMENTS_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Appointments",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "appointment_id": "={{ $('Channel?').item.json.appointment_id }}",
+            "reminder_sent": "={{ $('Channel?').item.json.reminder_sent_value }}"
+          },
+          "matchingColumns": [
+            "appointment_id"
+          ],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        840,
+        -420
+      ],
+      "id": "2e1ec4bc-adba-5250-9093-3d6b98269f42",
+      "name": "Mark reminder sent",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "Stops a second reminder for the same slot"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_APPOINTMENTS_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Appointments",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "appointment_id": "={{ $('Channel?').item.json.appointment_id }}",
+            "health_ed_sent": "={{ $('Channel?').item.json.sent_at }}"
+          },
+          "matchingColumns": [
+            "appointment_id"
+          ],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        840,
+        -280
+      ],
+      "id": "3f95fc01-c346-5e0c-af0a-ae250f07542d",
+      "name": "Mark attended + referred",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "One education referral per visit"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_APPOINTMENTS_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Appointments",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "appointment_id": "={{ $('Channel?').item.json.appointment_id }}",
+            "status": "NO_SHOW",
+            "no_show_attempts": "={{ $('Channel?').item.json.attempts }}",
+            "rebooked_to": "={{ $('Channel?').item.json.new_date }} {{ $('Channel?').item.json.new_time }}",
+            "rebooking_sent": "={{ $('Channel?').item.json.sent_at }}"
+          },
+          "matchingColumns": [
+            "appointment_id"
+          ],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        840,
+        -140
+      ],
+      "id": "3fd1030a-6a17-50d0-a1ab-0e3aa1361a9e",
+      "name": "Mark no-show + slot held",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "rebooked_to is what a later \"1\" confirms"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_APPOINTMENTS_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Appointments",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "appointment_id": "={{ $('Channel?').item.json.appointment_id }}",
+            "appointment_date": "={{ $('Channel?').item.json.new_date }}",
+            "appointment_time": "={{ $('Channel?').item.json.new_time }}",
+            "status": "BOOKED",
+            "no_show_attempts": "0",
+            "rebooked_to": "",
+            "reminder_sent": ""
+          },
+          "matchingColumns": [
+            "appointment_id"
+          ],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        840,
+        0
+      ],
+      "id": "a1bda3e2-9bab-5523-b4d9-bcee0f880e33",
+      "name": "Apply the new appointment",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "The confirmed slot becomes the appointment"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_APPOINTMENTS_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Appointments",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "appointment_id": "={{ $('Channel?').item.json.appointment_id }}",
+            "consent": "NO"
+          },
+          "matchingColumns": [
+            "appointment_id"
+          ],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        840,
+        140
+      ],
+      "id": "31c07b06-000c-5bbc-92d1-63dfe484ce05",
+      "name": "Stop reminders",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "Opt-out is honoured on the spot; the booking stands"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        840,
+        280
+      ],
+      "id": "c72735da-1692-5630-8fb9-02af5f995a94",
+      "name": "Nothing to record"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_APPOINTMENTS_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "CallQueue",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "created_at": "={{ $json.sent_at }}",
+            "appointment_id": "={{ $json.appointment_id }}",
+            "mrn": "={{ $json.mrn }}",
+            "patient_name": "={{ $json.patient_name }}",
+            "phone": "={{ $json.phone }}",
+            "clinic_code": "={{ $json.clinic_code }}",
+            "clinic_name": "={{ $json.clinic_name }}",
+            "reason": "={{ $json.reason }}",
+            "priority": "={{ $json.priority || 'normal' }}",
+            "attempts": "={{ $json.attempts }}",
+            "held_slot": "={{ $json.new_date }} {{ $json.new_time }}"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "handlingExtraData": "insertInNewColumn"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        320,
+        560
+      ],
+      "id": "f275eea1-c54c-54b0-9722-1e73df1f3a63",
+      "name": "Queue for the call centre",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "The work list agents open each morning"
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "rows",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        560,
+        560
+      ],
+      "id": "bf294f2c-fb5d-507b-bf70-b270bf66b42e",
+      "name": "Collect the queue",
+      "notesInFlow": true,
+      "notes": "One e-mail per run, not per patient"
+    },
+    {
+      "parameters": {
+        "sendTo": "call.center@ekakotebe.example",
+        "subject": "={{ $json.rows.length }} patient(s) need a call from the OPD appointment desk",
+        "emailType": "text",
+        "message": "=The appointment workflow could not finish these by message. Each row is already on the CallQueue tab — fill in call_outcome there when it is done.\n\n{{ $json.rows.map(r => '· ' + (r.patient_name || '(no name)') + ' — ' + (r.phone || 'no number') + ' — ' + (r.clinic_name || r.clinic_code) + ' — ' + r.reason + (r.held_slot && r.held_slot.trim() ? ' — slot held: ' + r.held_slot : '')).join('\\n') }}\n\nAutomated message from the OPD appointment workflow.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        800,
+        560
+      ],
+      "id": "1aaac1ba-2bd2-58a1-b74e-eea98405da86",
+      "name": "Tell the call centre",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every day 07:00 and 16:00": {
+      "main": [
+        [
+          {
+            "node": "Read clinic directory",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read clinic directory": {
+      "main": [
+        [
+          {
+            "node": "Read appointments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read appointments": {
+      "main": [
+        [
+          {
+            "node": "Who needs a reminder?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Who needs a reminder?": {
+      "main": [
+        [
+          {
+            "node": "Channel?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every day 19:00": {
+      "main": [
+        [
+          {
+            "node": "Read clinic slots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read clinic slots": {
+      "main": [
+        [
+          {
+            "node": "Read education centres",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read education centres": {
+      "main": [
+        [
+          {
+            "node": "Read today's clinic",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read today's clinic": {
+      "main": [
+        [
+          {
+            "node": "Close the clinic day",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Close the clinic day": {
+      "main": [
+        [
+          {
+            "node": "Attended?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Attended?": {
+      "main": [
+        [
+          {
+            "node": "Channel?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Channel?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "E-mail OPD focal person",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Patient reply (Telegram)": {
+      "main": [
+        [
+          {
+            "node": "Normalise reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Patient reply (SMS gateway)": {
+      "main": [
+        [
+          {
+            "node": "Normalise reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalise reply": {
+      "main": [
+        [
+          {
+            "node": "Read clinic slots (reply)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read clinic slots (reply)": {
+      "main": [
+        [
+          {
+            "node": "Find appointment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find appointment": {
+      "main": [
+        [
+          {
+            "node": "Match + decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match + decide": {
+      "main": [
+        [
+          {
+            "node": "Log reply",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Reply route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply route": {
+      "main": [
+        [
+          {
+            "node": "Channel?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Queue for the call centre",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Channel?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Channel?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Queue for the call centre",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Channel?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Channel?": {
+      "main": [
+        [
+          {
+            "node": "Send via Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send via SMS",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Queue for the call centre",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send via Telegram": {
+      "main": [
+        [
+          {
+            "node": "Log message",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "What was sent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send via SMS": {
+      "main": [
+        [
+          {
+            "node": "Log message",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "What was sent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "What was sent?": {
+      "main": [
+        [
+          {
+            "node": "Mark reminder sent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark attended + referred",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark no-show + slot held",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Apply the new appointment",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stop reminders",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Nothing to record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Queue for the call centre": {
+      "main": [
+        [
+          {
+            "node": "Collect the queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect the queue": {
+      "main": [
+        [
+          {
+            "node": "Tell the call centre",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Africa/Addis_Ababa"
+  },
+  "pinData": {},
+  "meta": {
+    "instanceId": "eka-kotebe-opd-appointments"
+  },
+  "tags": []
+}
