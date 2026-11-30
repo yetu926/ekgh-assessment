@@ -281,7 +281,7 @@
     if (wired.has(root)) return;
     wired.add(root);
     root.addEventListener("click", function (e) {
-      if (!document.body.classList.contains("docs-mode")) return;
+      if (!document.body.classList.contains("view-opdDocs")) return;
       var open = e.target.closest("[data-doc-open]");
       if (open) { renderReader(root, open.getAttribute("data-doc-open")); return; }
       if (e.target.closest("[data-doc-back]")) { renderList(root); window.scrollTo(0, 0); return; }

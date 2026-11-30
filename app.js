@@ -205,7 +205,6 @@
     el.resetModuleBtn = document.getElementById("resetModuleBtn");
     el.assessmentRoot = document.getElementById("assessmentRoot");
     el.resetAllBtn = document.getElementById("resetAllBtn");
-    el.docsRoot = document.getElementById("docsRoot");
   }
 
   // ---------------------------------------------------------------------
@@ -574,37 +573,58 @@
   // ---------------------------------------------------------------------
   // Module nav + switching
   // ---------------------------------------------------------------------
-  function renderModuleNav() {
-    el.moduleNav.innerHTML = MODULE_KEYS.map(function (key) {
-      var active = !docsMode && STATE.activeModule === key ? " active" : "";
-      return '<button type="button" data-module="' + key + '" class="' + active.trim() + '">' + escHtml(MODULES[key].title) + "</button>";
-    }).join("") +
-      '<button type="button" data-view="opdDocs" class="nav-docs' + (docsMode ? " active" : "") + '">OPD Documents</button>';
+  // Extra tabs that are not assessment modules: two dashboards and the OPD
+  // documents. They are kept out of MODULE_KEYS (and so out of scoring,
+  // exports and sending) and are never stored as activeModule. Each has its
+  // own root section and its own address (#scores, #appointments, #opd-docs).
+  var VIEWS = [
+    { key: "scores", label: "Scores Dashboard", hash: "#scores", root: "scoresRoot", api: "ScoresDashboard" },
+    { key: "appts", label: "Appointments Dashboard", hash: "#appointments", root: "apptsRoot", api: "ApptsDashboard" },
+    { key: "opdDocs", label: "OPD Documents", hash: "#opd-docs", root: "docsRoot", api: "OpdDocs" },
+  ];
+  var activeView = null;
+
+  function findView(key) {
+    return VIEWS.filter(function (v) { return v.key === key; })[0] || null;
   }
 
-  // OPD Documents is a reading view, not an assessment module: it is kept out
-  // of MODULE_KEYS (and so out of scoring, exports and sending) and is not
-  // stored as activeModule. #opd-docs in the address opens it directly.
-  var docsMode = false;
+  function renderModuleNav() {
+    el.moduleNav.innerHTML = MODULE_KEYS.map(function (key) {
+      var active = !activeView && STATE.activeModule === key ? " active" : "";
+      return '<button type="button" data-module="' + key + '" class="' + active.trim() + '">' + escHtml(MODULES[key].title) + "</button>";
+    }).join("") +
+      VIEWS.map(function (v) {
+        return '<button type="button" data-view="' + v.key + '" class="nav-view' + (activeView === v.key ? " active" : "") + '">' + escHtml(v.label) + "</button>";
+      }).join("");
+  }
 
-  function setDocsMode(on) {
-    docsMode = on;
-    document.body.classList.toggle("docs-mode", on);
-    el.docsRoot.hidden = !on;
-    el.moduleNav.querySelectorAll("button").forEach(function (b) {
-      b.classList.toggle("active", on ? b.hasAttribute("data-view") : b.getAttribute("data-module") === STATE.activeModule);
+  function setView(key) {
+    var view = findView(key);
+    activeView = view ? view.key : null;
+    document.body.classList.toggle("view-mode", !!view);
+    VIEWS.forEach(function (v) {
+      document.body.classList.toggle("view-" + v.key, v === view);
+      document.getElementById(v.root).hidden = v !== view;
     });
-    if (on) {
-      if (window.OpdDocs) window.OpdDocs.render(el.docsRoot);
-      if (location.hash !== "#opd-docs") history.replaceState(null, "", "#opd-docs");
+    el.moduleNav.querySelectorAll("button").forEach(function (b) {
+      b.classList.toggle("active", view ? b.getAttribute("data-view") === view.key : b.getAttribute("data-module") === STATE.activeModule);
+    });
+    if (view) {
+      if (window[view.api]) window[view.api].render(document.getElementById(view.root));
+      if (location.hash !== view.hash) history.replaceState(null, "", view.hash);
       window.scrollTo(0, 0);
-    } else if (location.hash === "#opd-docs") {
+    } else if (location.hash) {
       history.replaceState(null, "", location.pathname + location.search);
     }
   }
 
+  function viewForHash() {
+    var v = VIEWS.filter(function (x) { return x.hash === location.hash; })[0];
+    return v ? v.key : null;
+  }
+
   function setActiveModule(key) {
-    if (docsMode) setDocsMode(false);
+    if (activeView) setView(null);
     STATE.activeModule = key;
     saveState();
     var buttons = el.moduleNav.querySelectorAll("button[data-module]");
@@ -627,7 +647,8 @@
   // ---------------------------------------------------------------------
   function wireModuleNav() {
     el.moduleNav.addEventListener("click", function (e) {
-      if (e.target.closest("button[data-view]")) { setDocsMode(true); return; }
+      var viewBtn = e.target.closest("button[data-view]");
+      if (viewBtn) { setView(viewBtn.getAttribute("data-view")); return; }
       var btn = e.target.closest("button[data-module]");
       if (!btn) return;
       setActiveModule(btn.getAttribute("data-module"));
@@ -1302,8 +1323,24 @@
     wireResetButtons();
     wireExportButtons();
     setActiveModule(STATE.activeModule || "cash");
-    if (location.hash === "#opd-docs") setDocsMode(true);
+    if (viewForHash()) setView(viewForHash());
+    window.addEventListener("hashchange", function () { setView(viewForHash()); });
   }
+
+  // Read-only access for the dashboards (dashboards.js). Set before init so a
+  // dashboard opened straight from its address already finds it.
+  window.__assessmentApp = {
+    getState: function () { return STATE; },
+    moduleKeys: MODULE_KEYS.slice(),
+    sectionScore: sectionScore,
+    moduleScore: moduleScore,
+    weightedModuleScore: weightedModuleScore,
+    handHygieneCompliance: handHygieneCompliance,
+    answersFor: answersFor,
+    observationsFor: observationsFor,
+    bundleEntriesFor: bundleEntriesFor,
+    openModule: function (key) { setActiveModule(key); renderModuleNav(); window.scrollTo(0, 0); },
+  };
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);
@@ -1311,11 +1348,4 @@
     init();
   }
 
-  window.__assessmentApp = {
-    getState: function () { return STATE; },
-    sectionScore: sectionScore,
-    moduleScore: moduleScore,
-    weightedModuleScore: weightedModuleScore,
-    handHygieneCompliance: handHygieneCompliance,
-  };
 })();
