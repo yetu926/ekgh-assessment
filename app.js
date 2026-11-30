@@ -205,6 +205,7 @@
     el.resetModuleBtn = document.getElementById("resetModuleBtn");
     el.assessmentRoot = document.getElementById("assessmentRoot");
     el.resetAllBtn = document.getElementById("resetAllBtn");
+    el.docsRoot = document.getElementById("docsRoot");
   }
 
   // ---------------------------------------------------------------------
@@ -575,12 +576,35 @@
   // ---------------------------------------------------------------------
   function renderModuleNav() {
     el.moduleNav.innerHTML = MODULE_KEYS.map(function (key) {
-      var active = STATE.activeModule === key ? " active" : "";
+      var active = !docsMode && STATE.activeModule === key ? " active" : "";
       return '<button type="button" data-module="' + key + '" class="' + active.trim() + '">' + escHtml(MODULES[key].title) + "</button>";
-    }).join("");
+    }).join("") +
+      '<button type="button" data-view="opdDocs" class="nav-docs' + (docsMode ? " active" : "") + '">OPD Documents</button>';
+  }
+
+  // OPD Documents is a reading view, not an assessment module: it is kept out
+  // of MODULE_KEYS (and so out of scoring, exports and sending) and is not
+  // stored as activeModule. #opd-docs in the address opens it directly.
+  var docsMode = false;
+
+  function setDocsMode(on) {
+    docsMode = on;
+    document.body.classList.toggle("docs-mode", on);
+    el.docsRoot.hidden = !on;
+    el.moduleNav.querySelectorAll("button").forEach(function (b) {
+      b.classList.toggle("active", on ? b.hasAttribute("data-view") : b.getAttribute("data-module") === STATE.activeModule);
+    });
+    if (on) {
+      if (window.OpdDocs) window.OpdDocs.render(el.docsRoot);
+      if (location.hash !== "#opd-docs") history.replaceState(null, "", "#opd-docs");
+      window.scrollTo(0, 0);
+    } else if (location.hash === "#opd-docs") {
+      history.replaceState(null, "", location.pathname + location.search);
+    }
   }
 
   function setActiveModule(key) {
+    if (docsMode) setDocsMode(false);
     STATE.activeModule = key;
     saveState();
     var buttons = el.moduleNav.querySelectorAll("button[data-module]");
@@ -603,6 +627,7 @@
   // ---------------------------------------------------------------------
   function wireModuleNav() {
     el.moduleNav.addEventListener("click", function (e) {
+      if (e.target.closest("button[data-view]")) { setDocsMode(true); return; }
       var btn = e.target.closest("button[data-module]");
       if (!btn) return;
       setActiveModule(btn.getAttribute("data-module"));
@@ -1277,6 +1302,7 @@
     wireResetButtons();
     wireExportButtons();
     setActiveModule(STATE.activeModule || "cash");
+    if (location.hash === "#opd-docs") setDocsMode(true);
   }
 
   if (document.readyState === "loading") {
