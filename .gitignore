@@ -16,6 +16,8 @@
 !icons/**
 !n8n/
 !n8n/**
+!central/
+!central/**
 !docs/
 !docs/EKGH_Health_Literacy_Assessment_Toolkit.docx
 

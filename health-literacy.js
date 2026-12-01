@@ -3,10 +3,11 @@
 //
 // The five tools are filled in here as forms and scored with the toolkit's
 // own rules. Every form is one record (one patient, one consultation or one
-// team assessment), kept on this device only under its own storage key, so
-// it never mixes with the facility assessment modules, their exports or the
-// central dashboard. The indicators card computes the toolkit's monthly
-// indicators from those records, and each tool exports to CSV.
+// team assessment), kept on this device under its own storage key, apart
+// from the facility assessment modules and their exports. Each saved record
+// is also sent to the central sheet through app.js's outbox. The indicators
+// card computes the toolkit's monthly indicators from the records on this
+// phone, and each tool exports to CSV.
 
 (function () {
   "use strict";
@@ -501,6 +502,65 @@
   }
 
   // -------------------------------------------------------------------
+  // Sending to the central sheet (through app.js, same outbox and access
+  // code as the assessment modules). Each record keeps its id, so sending
+  // an edited record again replaces its row instead of adding one.
+  // -------------------------------------------------------------------
+  function central() { return window.__assessmentApp && window.__assessmentApp.central; }
+
+  function optionLabel(it, v) {
+    var o = it.scale.filter(function (x) { return x.v === v; })[0];
+    if (!o) return "";
+    return o.am ? o.label + " (" + o.v + ")" : o.label;
+  }
+
+  function sendRecord(r) {
+    var api = central();
+    if (!api) return;
+    var tool = toolByKey(r.tool), s = scoreOf(r), answers = [];
+    tool.fields.concat(tool.footer).forEach(function (f) { answers.push({ label: f.label, value: r.header[f.name] || "" }); });
+    allItems(tool).forEach(function (it) {
+      answers.push({ label: it.id + ". " + (it.sp ? "[" + it.sp + "] " : "") + it.label, value: optionLabel(it, r.answers[it.id]) });
+    });
+    answers.push({ label: "Result", value: s.badge });
+    Object.keys(s.csv).forEach(function (k) { answers.push({ label: k === "Result" ? "Result code" : "Result: " + k, value: s.csv[k] }); });
+    api.send(r.id, "HL Tool " + tool.n + " - " + tool.title, answers, {
+      date: recordDate(r),
+      assessor: r.header.by || "",
+    });
+  }
+
+  function centralHtml() {
+    var api = central();
+    if (!api) return "";
+    var link = api.link();
+    var st = api.status();
+    var waiting = api.waiting();
+    var statusText = st.text || (link ? (waiting ? waiting + " waiting to be sent." : "Connected. Nothing waiting to be sent.") : "Not connected yet.");
+    var form =
+      '<div class="hl-link-form"' + (link ? " hidden" : "") + " data-hl-link-form>" +
+        '<p class="hint">Your supervisor gives you the address and code once. Type your own name so the centre knows who sent each form.</p>' +
+        '<div class="hl-fields">' +
+          '<label class="hl-field hl-field-wide">Central sheet address<input type="url" data-hl-link="url" placeholder="https://script.google.com/macros/s/..../exec" value="' + esc(link ? link.url : "") + '" /></label>' +
+          '<label class="hl-field">Access code<input type="text" data-hl-link="code" /></label>' +
+          '<label class="hl-field">Your name<input type="text" data-hl-link="name" autocomplete="name" value="' + esc(link ? link.name : "") + '" /></label>' +
+        "</div>" +
+        '<div class="hl-tool-actions"><button type="button" class="btn primary" data-hl-link-save>Save connection</button></div>' +
+      "</div>";
+    return (
+      '<section class="card" data-hl-central>' +
+        '<header class="card-head"><h2>Central sheet</h2>' +
+        '<span class="hint">' + (link && link.name ? "Sending as " + esc(link.name) : "Each saved form is also sent to the centre") + "</span></header>" +
+        '<p class="link-status ' + esc(st.cls || (link ? (waiting ? "waiting" : "ok") : "problem")) + '" data-hl-central-status>' + esc(statusText) + "</p>" +
+        '<p class="dash-note">Forms stay on this phone too. With no signal they wait and go on their own when signal comes back.</p>' +
+        form +
+        (link ? '<div class="hl-tool-actions"><button type="button" class="btn" data-hl-flush>Send waiting now</button>' +
+          '<button type="button" class="btn-link" data-hl-link-edit>Change address, code or name</button></div>' : "") +
+      "</section>"
+    );
+  }
+
+  // -------------------------------------------------------------------
   // Home view
   // -------------------------------------------------------------------
   var ui = { screen: "home", month: today().slice(0, 7), draft: null };
@@ -570,7 +630,7 @@
           '<div class="dash-scroll"><table class="dash-table"><thead><tr><th>Item</th><th>Good</th><th>%</th></tr></thead><tbody>' + bRows + "</tbody></table></div></details>" +
         (ohlS ? '<details class="hl-details"><summary>OHL score by service point (' + esc(recordDate(ohl)) + ")</summary>" +
           '<div class="dash-scroll"><table class="dash-table"><thead><tr><th>Service point</th><th>Assessed</th><th>Score</th></tr></thead><tbody>' + spRows + "</tbody></table></div></details>" : "") +
-        '<p class="dash-note">The first round of Tools 1, 2 and 3 is the baseline; targets marked "set after baseline" are fixed from that round. Records stay on this device and are not sent anywhere.</p>' +
+        '<p class="dash-note">The first round of Tools 1, 2 and 3 is the baseline; targets marked "set after baseline" are fixed from that round. These figures count the records on this phone; the central sheet holds the records from every phone.</p>' +
       "</section>"
     );
   }
@@ -646,6 +706,7 @@
         "<p>Five tools: a patient screen, a patient exit interview, a provider observation, a surgical consent check and a service-point checklist. " +
         "Fill one in per patient, consultation or team assessment; it is scored as you go and counted in the indicators below.</p>" +
       "</section>" +
+      centralHtml() +
       indicatorsHtml() +
       TOOLS.map(toolCardHtml).join("") +
       aboutHtml();
@@ -778,6 +839,17 @@
         save(); draw(root); return;
       }
       if ((t = e.target.closest("[data-hl-csv]"))) { exportCsv(t.getAttribute("data-hl-csv")); return; }
+      if (e.target.closest("[data-hl-flush]")) { central().flush(); return; }
+      if (e.target.closest("[data-hl-link-edit]")) {
+        var lf = root.querySelector("[data-hl-link-form]");
+        if (lf) lf.hidden = !lf.hidden;
+        return;
+      }
+      if (e.target.closest("[data-hl-link-save]")) {
+        var val = function (k) { var x = root.querySelector('[data-hl-link="' + k + '"]'); return x ? x.value : ""; };
+        if (central().save(val("url"), val("code"), val("name"))) { var y0 = window.scrollY; draw(root); window.scrollTo(0, y0); }
+        return;
+      }
       if (e.target.closest("[data-hl-print]")) { window.print(); return; }
       if (e.target.closest("[data-hl-back]")) {
         ui.screen = "home"; ui.draft = null; draw(root); window.scrollTo(0, 0); return;
@@ -789,6 +861,7 @@
         var i = STORE.records.map(function (r) { return r.id; }).indexOf(d.id);
         if (i >= 0) STORE.records[i] = d; else STORE.records.push(d);
         save();
+        sendRecord(d);
         if (d.header.date) ui.month = d.header.date.slice(0, 7);
         ui.screen = "home"; ui.draft = null; draw(root); window.scrollTo(0, 0); return;
       }
@@ -829,6 +902,13 @@
       if (t.hasAttribute("data-hl-denom")) { var y = window.scrollY; draw(root); window.scrollTo(0, y); }
     });
   }
+
+  window.addEventListener("central-status", function (e) {
+    var el = document.querySelector("[data-hl-central-status]");
+    if (!el || !e.detail) return;
+    el.textContent = e.detail.text;
+    el.className = "link-status " + (e.detail.cls || "");
+  });
 
   function render(root) {
     wire(root);
