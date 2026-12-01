@@ -27,6 +27,12 @@ understood, teach-back compliance against 80%, consent comprehension against
 kept on the device only, under their own storage key, apart from the
 assessment modules. The toolkit itself is in `docs/` and downloads from the tab.
 
+**Many phones, one central sheet.** Each collector's phone keeps its own
+forms, and every form is also sent to one Google Sheet at the centre, with
+the collector's name. Forms wait on the phone when there is no signal and go
+on their own later. Setup: [`central/SETUP.md`](central/SETUP.md); the
+receiver script is [`central/collect.gs`](central/collect.gs).
+
 No build step — plain HTML/CSS/JS. Open `index.html` via any static file
 server, or "Add to Home Screen" from a phone browser for the installable app.
 

@@ -1119,6 +1119,7 @@
       code: link.code || "",
       title: title,
       device: deviceName(),
+      collector: link.name || "",
       submittedAt: new Date().toISOString(),
       info: baseInfo(),
       answers: answers
@@ -1172,11 +1173,13 @@
   }
 
   function setLinkStatus(text, cls) {
-    var el = document.getElementById("linkStatus");
-    if (!el) return;
+    var el = document.getElementById("linkStatus") || {};
     el.textContent = text;
     el.className = "link-status" + (cls ? " " + cls : "");
+    lastStatus = { text: text, cls: cls || "" };
+    try { window.dispatchEvent(new CustomEvent("central-status", { detail: lastStatus })); } catch (e) {}
   }
+  var lastStatus = { text: "", cls: "" };
 
   function refreshLinkStatus() {
     var link = linkSettings();
@@ -1184,7 +1187,7 @@
     if (!link || !link.url) {
       setLinkStatus("Not connected yet. Enter the address and code below.", "problem");
     } else if (waiting) {
-      setLinkStatus(waiting + " assessment(s) waiting to be sent. They go automatically once you have signal.", "waiting");
+      setLinkStatus(waiting + " form(s) waiting to be sent. They go automatically once you have signal.", "waiting");
     } else {
       setLinkStatus("Connected. Nothing waiting to be sent.", "ok");
     }
@@ -1198,6 +1201,7 @@
 
   function sendOne(link, payload) {
     payload.code = link.code || "";
+    if (!payload.collector) payload.collector = link.name || "";
     return fetch(link.url, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
@@ -1211,17 +1215,19 @@
     var list = outbox();
     if (!link || !link.url || !list.length) { refreshLinkStatus(); return Promise.resolve(); }
 
-    setLinkStatus("Sending " + list.length + " assessment(s)...", "waiting");
+    setLinkStatus("Sending " + list.length + " form(s)...", "waiting");
 
     var remaining = list.slice();
     var sentCount = 0;
     var rejected = null;
+    var rejectedText = "";
 
     function step() {
       if (!remaining.length) return Promise.resolve();
       var payload = remaining[0];
       return sendOne(link, payload).then(function (text) {
         if (/wrong access code/i.test(text)) { rejected = "code"; return; }
+        if (/^\s*error/i.test(text)) { rejected = "error"; rejectedText = text; return; }
         remaining.shift();
         sentCount++;
         setOutbox(remaining);
@@ -1233,21 +1239,41 @@
       setOutbox(remaining);
       if (rejected === "code") {
         setLinkStatus("The access code was refused. Check it with your supervisor.", "problem");
+      } else if (rejected === "error") {
+        setLinkStatus("The central sheet could not save it (" + rejectedText.trim().slice(0, 120) + "). It stays on this phone; tell your supervisor.", "problem");
       } else if (announce && sentCount) {
-        setLinkStatus("Sent " + sentCount + " assessment(s) to the dashboard.", "ok");
+        setLinkStatus("Sent " + sentCount + " form(s) to the central sheet.", "ok");
       } else {
         refreshLinkStatus();
       }
     }).catch(function () {
       setOutbox(remaining);
-      setLinkStatus(remaining.length + " assessment(s) still waiting - no connection. They will go automatically.", "waiting");
+      setLinkStatus(remaining.length + " form(s) still waiting - no connection. They will go automatically.", "waiting");
     });
+  }
+
+  /** Checks and stores this phone's connection; true when it was saved. */
+  function saveLink(url, code, name) {
+    url = (url || "").trim(); code = (code || "").trim(); name = (name || "").trim();
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(url)) {
+      setLinkStatus("That address does not look right. It should end in /exec.", "problem");
+      return false;
+    }
+    if (!code) { setLinkStatus("Enter the access code as well.", "problem"); return false; }
+    if (!name) { setLinkStatus("Enter your name as well.", "problem"); return false; }
+    writeStore(LINK_KEY, { url: url, code: code, name: name });
+    var fields = { linkUrl: url, linkCode: code, linkName: name };
+    Object.keys(fields).forEach(function (id) { var i = document.getElementById(id); if (i) i.value = fields[id]; });
+    setLinkStatus("Saved. This phone can now send.", "ok");
+    flushOutbox(true);
+    return true;
   }
 
   function wireDashboardLink() {
     var setup    = document.getElementById("linkSetup");
     var urlInput = document.getElementById("linkUrl");
     var codeIn   = document.getElementById("linkCode");
+    var nameIn   = document.getElementById("linkName");
     var saveBtn  = document.getElementById("linkSaveBtn");
     var sendBtn  = document.getElementById("sendBtn");
     var retryBtn = document.getElementById("retryBtn");
@@ -1255,23 +1281,13 @@
     if (!setup || !sendBtn) return;
 
     var link = linkSettings();
-    if (link) { urlInput.value = link.url || ""; codeIn.value = link.code || ""; }
+    if (link) { urlInput.value = link.url || ""; codeIn.value = link.code || ""; if (nameIn) nameIn.value = link.name || ""; }
     else { setup.classList.add("open"); }
 
     if (editBtn) editBtn.addEventListener("click", function () { setup.classList.toggle("open"); });
 
     saveBtn.addEventListener("click", function () {
-      var url = (urlInput.value || "").trim();
-      var code = (codeIn.value || "").trim();
-      if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(url)) {
-        setLinkStatus("That address does not look right. It should end in /exec.", "problem");
-        return;
-      }
-      if (!code) { setLinkStatus("Enter the access code as well.", "problem"); return; }
-      writeStore(LINK_KEY, { url: url, code: code });
-      setup.classList.remove("open");
-      setLinkStatus("Saved. This phone can now send assessments.", "ok");
-      flushOutbox(true);
+      if (saveLink(urlInput.value, codeIn.value, nameIn ? nameIn.value : "")) setup.classList.remove("open");
     });
 
     sendBtn.addEventListener("click", function () {
@@ -1342,6 +1358,22 @@
     observationsFor: observationsFor,
     bundleEntriesFor: bundleEntriesFor,
     openModule: function (key) { setActiveModule(key); renderModuleNav(); window.scrollTo(0, 0); },
+    // Sending to the central sheet, shared with the Health Literacy tab.
+    central: {
+      link: function () { var l = linkSettings(); return l ? { url: l.url, name: l.name || "" } : null; },
+      waiting: function () { return outbox().length; },
+      status: function () { return lastStatus; },
+      save: saveLink,
+      flush: function () { return flushOutbox(true); },
+      /** Queues one record (stable id, so a resend replaces its row) and tries to send. */
+      send: function (id, title, answers, info) {
+        var p = wrap(title, answers, info);
+        p.id = id;
+        setOutbox(outbox().filter(function (x) { return x.id !== id; }));
+        queue([p]);
+        return flushOutbox(true);
+      },
+    },
   };
 
   if (document.readyState === "loading") {
