@@ -576,11 +576,13 @@
   // Extra tabs that are not assessment modules: two dashboards and the OPD
   // documents. They are kept out of MODULE_KEYS (and so out of scoring,
   // exports and sending) and are never stored as activeModule. Each has its
-  // own root section and its own address (#scores, #appointments, #opd-docs).
+  // own root section and its own address (#scores, #appointments, #opd-docs,
+  // #health-literacy).
   var VIEWS = [
     { key: "scores", label: "Scores Dashboard", hash: "#scores", root: "scoresRoot", api: "ScoresDashboard" },
     { key: "appts", label: "Appointments Dashboard", hash: "#appointments", root: "apptsRoot", api: "ApptsDashboard" },
     { key: "opdDocs", label: "OPD Documents", hash: "#opd-docs", root: "docsRoot", api: "OpdDocs" },
+    { key: "healthLit", label: "Health Literacy", hash: "#health-literacy", root: "hlRoot", api: "HealthLiteracy" },
   ];
   var activeView = null;
 
