@@ -1,4 +1,4 @@
-# Eka Kotebe Hospital — CASH/IPC/IPPS Assessment Toolkit
+# Eka Kotebe Hospital — IPC and Health Literacy Assessment Tool
 
 A mobile-friendly, installable, offline-capable PWA for hospital facility
 assessments: CASH Audit, IPC FLAT, IPPS/OPD/OR/Psychiatry/Inpatient Daily

@@ -1,7 +1,7 @@
 {
-  "name": "Eka Kotebe Hospital — CASH/IPC/IPPS Assessment Toolkit",
-  "short_name": "CASH-IPC",
-  "description": "Eka Kotebe General Hospital facility assessment toolkit: CASH Audit, IPC FLAT, IPPS/OPD/OR/Psychiatry/Inpatient Daily audits, prevention bundle audit, WHO hand hygiene observation, and TSEDU facility assessment",
+  "name": "Eka Kotebe Hospital — IPC and Health Literacy Assessment Tool",
+  "short_name": "IPC & HL Tool",
+  "description": "Eka Kotebe General Hospital facility assessment toolkit: CASH Audit, IPC FLAT, IPPS/OPD/OR/Psychiatry/Inpatient Daily audits, prevention bundle audit, WHO hand hygiene observation, TSEDU facility assessment, and the health literacy assessment toolkit",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

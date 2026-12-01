@@ -1,4 +1,4 @@
-// CASH / IPPS / IPC Assessment Tool — rendering + scoring engine
+// IPC and Health Literacy Assessment Tool — rendering + scoring engine
 // Depends on data.js (SCALES, MODULES) loaded first.
 
 (function () {
