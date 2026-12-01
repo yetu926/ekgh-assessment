@@ -666,3 +666,64 @@ body.view-mode .actions-card { display: none; }
   .dash-load, .dash-tools, .dash-quick, .dash-steps { display: none; }
   .mod-breakdown { break-inside: avoid; }
 }
+
+/* ---------------------------------------------------------------- */
+/* Health Literacy view                                              */
+/* ---------------------------------------------------------------- */
+.hl-am { display: block; font-size: 13px; color: var(--text-muted); line-height: 1.45; }
+.hl-am-title { margin: 2px 0 0; font-size: 14px; font-weight: 400; }
+.hl-intro { margin: 8px 0 12px; font-size: 0.92rem; color: var(--text-muted); }
+.hl-std { margin: 8px 0 0; font-size: 12px; color: var(--text-muted); }
+.hl-chips { margin-top: 0; }
+.hl-tool-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.hl-tool-actions .btn { flex: 1 1 auto; text-decoration: none; }
+.hl-details { margin-top: 12px; font-size: 0.9rem; }
+.hl-details summary { cursor: pointer; color: var(--primary-dark); font-weight: 600; }
+
+.hl-recs { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.hl-rec {
+  display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center;
+  padding: 10px 12px; border: 1px solid var(--border-light); border-radius: 8px; background: var(--bg);
+}
+.hl-rec-main { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.hl-rec-actions { grid-column: 1 / -1; display: flex; gap: 16px; }
+.hl-rec-actions .btn-link { font-size: 13px; }
+.hl-del { color: var(--red); }
+
+.hl-month, .hl-denom { font-size: 12px; }
+.hl-month input { min-height: 36px; padding: 6px 8px; font-size: 14px; }
+.hl-denom { margin-top: 12px; max-width: 360px; }
+.hl-kpi-sub { font-size: 0.72rem; }
+
+.hl-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px 14px; }
+.hl-field { min-width: 0; }
+.hl-field-wide { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-muted); }
+.hl-field-label { font-size: 13px; color: var(--text-muted); }
+.hl-field-wide .seg-btn { flex: 0 1 auto; }
+
+.hl-critical {
+  display: inline-block; padding: 0 6px; margin-right: 2px; border-radius: 999px;
+  background: var(--red-tint); color: var(--red); font-size: 11px; font-weight: 700; vertical-align: 1px;
+}
+.hl-seg-am { display: block; font-size: 11px; font-weight: 400; }
+.hl-seg-pts { display: block; font-size: 11px; font-weight: 700; opacity: 0.7; }
+.hl-item-wide .seg-btn { flex: 1 1 90px; }
+.hl-skipped .items { opacity: 0.4; pointer-events: none; }
+.hl-result { border-left: 4px solid var(--primary); }
+.hl-line { margin: 6px 0 0; font-size: 0.95rem; }
+.hl-action { padding: 10px 12px; border-radius: 8px; background: var(--yellow-tint); color: #5a4300; font-size: 0.9rem; }
+.hl-save-row .btn { flex: 1 1 140px; }
+
+@media (min-width: 640px) {
+  .hl-tool-actions .btn { flex: 0 0 auto; }
+  .hl-rec { grid-template-columns: 1fr auto auto; }
+  .hl-rec-actions { grid-column: auto; }
+  .hl-item.hl-item-wide { flex-direction: column; align-items: stretch; }
+  .hl-item.hl-item-wide .item-text { margin-right: 0; }
+}
+
+@media print {
+  body.view-healthLit .doc-reader-bar, body.view-healthLit .hl-tool-actions,
+  body.view-healthLit .hl-rec-actions { display: none; }
+  .hl-skipped .items { opacity: 1; }
+}

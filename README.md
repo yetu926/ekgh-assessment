@@ -17,6 +17,16 @@ bot (`n8n/`): the one-page brief, the workflow guide and setup checklist (read
 in the app), the spreadsheet template, the n8n workflow and the sheet headers.
 All of them are cached for offline use; open `index.html#opd-docs` to land there.
 
+The **Health Literacy** tab (`#health-literacy`) carries the EKGH Health
+Literacy Assessment Toolkit (v1.0 draft): the rapid patient screen, the exit
+interview, the provider observation, the surgical consent check and the
+organizational checklist, each filled in as a form and scored with the
+toolkit's rules. It computes the monthly indicators (screened, HL-L,
+understood, teach-back compliance against 80%, consent comprehension against
+90%, OHL score by service point) and exports each tool to CSV. Records are
+kept on the device only, under their own storage key, apart from the
+assessment modules. The toolkit itself is in `docs/` and downloads from the tab.
+
 No build step — plain HTML/CSS/JS. Open `index.html` via any static file
 server, or "Add to Home Screen" from a phone browser for the installable app.
 

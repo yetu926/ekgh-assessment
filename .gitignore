@@ -8,6 +8,7 @@
 !app.js
 !opd-docs.js
 !dashboards.js
+!health-literacy.js
 !data.js
 !manifest.json
 !service-worker.js
@@ -15,6 +16,8 @@
 !icons/**
 !n8n/
 !n8n/**
+!docs/
+!docs/EKGH_Health_Literacy_Assessment_Toolkit.docx
 
 # Filled-in copies hold a real spreadsheet id, phone number and e-mail.
 # This repository is public — these must never be committed.
