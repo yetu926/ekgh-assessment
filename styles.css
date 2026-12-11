@@ -727,3 +727,21 @@ body.view-mode .actions-card { display: none; }
   body.view-healthLit .hl-rec-actions { display: none; }
   .hl-skipped .items { opacity: 1; }
 }
+
+/* ---------------------------------------------------------------- */
+/* Write-in OPDs and wards                                           */
+/* ---------------------------------------------------------------- */
+.select-field { display: flex; flex-direction: column; gap: 8px; }
+.add-choice {
+  display: flex; flex-direction: column; gap: 8px; padding: 10px;
+  border: 1px dashed var(--primary); border-radius: 8px; background: var(--bg);
+}
+.add-choice[hidden] { display: none; }
+.add-choice input {
+  width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 8px;
+  font-size: 16px; background: var(--card-bg); color: var(--text);
+}
+.add-choice-actions { display: flex; gap: 8px; }
+.add-choice-actions .btn { flex: 1 1 auto; min-height: 40px; }
+.add-choice-remove { align-self: flex-start; font-size: 0.82rem; }
+.mod-unit { font-size: 0.82rem; font-weight: 600; color: var(--primary-dark); }

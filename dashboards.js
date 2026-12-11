@@ -66,6 +66,7 @@
     var bundles = mod.patientBundle ? api.bundleEntriesFor(key).length : null;
     return {
       key: key, title: mod.title, kind: mod.weighted ? "weighted" : "plain",
+      unit: api.unitAudited ? api.unitAudited(key) : "",
       pct: overall.answered > 0 ? pct : null,
       color: overall.answered > 0 ? color : "NA",
       started: overall.answered > 0 || (bundles || 0) > 0,
@@ -125,6 +126,7 @@
           return (
             '<button type="button" class="mod-tile' + (m.started ? "" : " not-started") + '" data-open-module="' + esc(m.key) + '">' +
               '<span class="mod-title">' + esc(m.title) + "</span>" +
+              (m.unit ? '<span class="mod-unit">' + esc(m.unit) + "</span>" : "") +
               '<span class="mod-score">' + (m.started ? esc(pctText(m.pct)) : "—") + " " + badge(m.color, m.started ? m.color : "Not started") + "</span>" +
               (m.completion != null
                 ? bar(m.completion, "PROGRESS") + '<span class="mod-meta">' + esc(m.progressText) + (m.bundles ? " · " + m.bundles + " patient bundle" + (m.bundles > 1 ? "s" : "") : "") + "</span>"
@@ -144,7 +146,7 @@
               return (
                 "<li>" +
                   '<div class="weak-top"><strong>' + esc(w.s.title) + "</strong>" + badge(w.s.score.color, pctText(w.s.score.pct)) + "</div>" +
-                  '<span class="mod-meta">' + esc(w.mod.title) + (w.s.part ? " · Part " + esc(w.s.part) : "") + " · " + w.s.score.yes + " of " + w.s.score.app + " met</span>" +
+                  '<span class="mod-meta">' + esc(w.mod.title) + (w.mod.unit ? " (" + esc(w.mod.unit) + ")" : "") + (w.s.part ? " · Part " + esc(w.s.part) : "") + " · " + w.s.score.yes + " of " + w.s.score.app + " met</span>" +
                   bar(w.s.score.pct, w.s.score.color) +
                   (w.s.unmet.length
                     ? '<details><summary>' + w.s.unmet.length + " unmet item" + (w.s.unmet.length > 1 ? "s" : "") + "</summary><ul>" +
