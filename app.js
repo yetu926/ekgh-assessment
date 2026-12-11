@@ -111,6 +111,61 @@
     return STATE.headers[moduleKey];
   }
 
+  // ---------------------------------------------------------------------
+  // Write-in OPDs and wards
+  //
+  // The OPD and ward pick-lists come from the Kobo forms and are fixed. When
+  // the hospital opens a new OPD or ward, the auditor adds it once with
+  // "+ Add a new OPD / ward"; it is kept on this phone and offered in every
+  // module that uses the same list (all ward lists share one set). It is kept
+  // apart from the assessment data, so "Reset all data" does not remove it.
+  // ---------------------------------------------------------------------
+  var CUSTOM_KEY = "cashIppsIpcTool.customChoices";
+  var ADD_VALUE = "__add_new__";
+  var LIST_WORDS = {
+    opd_unit: { noun: "OPD", example: "e.g. Dental OPD" },
+    ward: { noun: "ward", example: "e.g. 5th Floor, Maternity ward" },
+  };
+
+  function listWords(list) {
+    return LIST_WORDS[list] || { noun: "option", example: "" };
+  }
+
+  function customChoices(list) {
+    try {
+      var all = JSON.parse(localStorage.getItem(CUSTOM_KEY) || "{}") || {};
+      return Array.isArray(all[list]) ? all[list] : [];
+    } catch (e) { return []; }
+  }
+
+  function setCustomChoices(list, names) {
+    try {
+      var all = JSON.parse(localStorage.getItem(CUSTOM_KEY) || "{}") || {};
+      all[list] = names;
+      localStorage.setItem(CUSTOM_KEY, JSON.stringify(all));
+    } catch (e) {}
+  }
+
+  function findHeaderField(moduleKey, name) {
+    return ((MODULES[moduleKey] || {}).headerFields || []).filter(function (f) { return f.name === name; })[0] || null;
+  }
+
+  /** Built-in value, or the written-in name itself (stored as its own value). */
+  function headerValueLabel(field, value) {
+    if (!value) return "";
+    var hit = (field.choices || []).filter(function (c) { return c.value === value; })[0];
+    return hit ? hit.label : value;
+  }
+
+  /** [label, value] for every filled-in audit detail of a module. */
+  function headerPairs(moduleKey) {
+    var mod = MODULES[moduleKey] || {};
+    var header = headerFor(moduleKey);
+    return (mod.headerFields || [])
+      .filter(function (f) { return header[f.name] !== undefined && header[f.name] !== ""; })
+      .map(function (f) { return [f.label, f.type === "select" ? headerValueLabel(f, header[f.name]) : header[f.name]]; });
+  }
+
   function bundleEntriesFor(moduleKey) {
     STATE.bundleEntries[moduleKey] = STATE.bundleEntries[moduleKey] || [];
     return STATE.bundleEntries[moduleKey];
@@ -360,6 +415,46 @@
   // ---------------------------------------------------------------------
   // Header fields (audit date / auditor / ward-style selects)
   // ---------------------------------------------------------------------
+  function selectHeaderFieldHtml(f, current) {
+    current = current || "";
+    var builtIn = f.choices || [];
+    var custom = f.list ? customChoices(f.list) : [];
+    var known = builtIn.some(function (c) { return c.value === current; }) || custom.indexOf(current) >= 0;
+    function opt(value, label) {
+      return '<option value="' + escAttr(value) + '"' + (value === current ? " selected" : "") + ">" + escHtml(label) + "</option>";
+    }
+    var html = '<option value="">— Select —</option>' +
+      builtIn.map(function (c) { return opt(c.value, c.label); }).join("");
+    if (custom.length) {
+      html += '<optgroup label="Added on this phone">' + custom.map(function (n) { return opt(n, n); }).join("") + "</optgroup>";
+    }
+    // A saved name that was later removed from the list still shows, so no audit loses it.
+    if (current && !known) html += opt(current, current);
+    if (f.list) html += '<option value="' + ADD_VALUE + '">+ Add a new ' + escHtml(listWords(f.list).noun) + "…</option>";
+
+    var words = f.list ? listWords(f.list) : null;
+    var extra = "";
+    if (words) {
+      extra =
+        '<div class="add-choice" data-add-for="' + f.name + '" hidden>' +
+          '<input type="text" maxlength="80" data-add-input="' + f.name + '" placeholder="Name of the new ' + escAttr(words.noun) +
+            (words.example ? " (" + escAttr(words.example) + ")" : "") + '" />' +
+          '<div class="add-choice-actions">' +
+            '<button type="button" class="btn primary" data-add-save="' + f.name + '">Add</button>' +
+            '<button type="button" class="btn" data-add-cancel="' + f.name + '">Cancel</button>' +
+          "</div>" +
+        "</div>";
+      if (custom.indexOf(current) >= 0) {
+        extra += '<button type="button" class="btn-link add-choice-remove" data-add-remove="' + f.name + '">Remove \u201c' +
+          escHtml(current) + '\u201d from the list</button>';
+      }
+    }
+    return (
+      '<div class="select-field"><label>' + escHtml(f.label) +
+      '<select data-header-field="' + f.name + '">' + html + "</select></label>" + extra + "</div>"
+    );
+  }
+
   function headerFieldsHtml(moduleKey, mod) {
     if (!mod.headerFields || !mod.headerFields.length) return "";
     var header = headerFor(moduleKey);
@@ -374,16 +469,7 @@
         if (f.type === "text") {
           return "<label>" + escHtml(f.label) + '<input type="text" data-header-field="' + f.name + '" value="' + escAttr(header[f.name]) + '" /></label>';
         }
-        var choices = (f.choices || [])
-          .map(function (c) {
-            var sel = header[f.name] === c.value ? " selected" : "";
-            return '<option value="' + c.value + '"' + sel + ">" + escHtml(c.label) + "</option>";
-          })
-          .join("");
-        return (
-          "<label>" + escHtml(f.label) +
-          '<select data-header-field="' + f.name + '"><option value="">— Select —</option>' + choices + "</select></label>"
-        );
+        return selectHeaderFieldHtml(f, header[f.name]);
       })
       .join("");
     return (
@@ -782,6 +868,7 @@
         return;
       }
       if (target.matches("[data-header-field]")) {
+        if (target.value === ADD_VALUE) return;
         headerFor(STATE.activeModule)[target.getAttribute("data-header-field")] = target.value;
         saveState();
         return;
@@ -799,9 +886,69 @@
 
     el.assessmentRoot.addEventListener("change", function (e) {
       if (e.target.matches("[data-header-field]")) {
+        if (e.target.value === ADD_VALUE) { openAddChoice(e.target); return; }
         headerFor(STATE.activeModule)[e.target.getAttribute("data-header-field")] = e.target.value;
         saveState();
+        // Re-draw so the "Remove from the list" link follows the selection.
+        if (e.target.tagName === "SELECT") renderModule(STATE.activeModule);
       }
+    });
+
+    el.assessmentRoot.addEventListener("keydown", function (e) {
+      var input = e.target.closest && e.target.closest("[data-add-input]");
+      if (!input) return;
+      if (e.key === "Enter") { e.preventDefault(); saveAddChoice(input.getAttribute("data-add-input")); }
+      if (e.key === "Escape") { e.preventDefault(); renderModule(STATE.activeModule); }
+    });
+  }
+
+  function openAddChoice(select) {
+    var name = select.getAttribute("data-header-field");
+    // Put the select back on what was saved until a new name is actually added.
+    select.value = headerFor(STATE.activeModule)[name] || "";
+    var box = el.assessmentRoot.querySelector('[data-add-for="' + name + '"]');
+    if (!box) return;
+    box.hidden = false;
+    var input = box.querySelector("[data-add-input]");
+    input.value = "";
+    input.focus();
+  }
+
+  function saveAddChoice(fieldName) {
+    var field = findHeaderField(STATE.activeModule, fieldName);
+    var input = el.assessmentRoot.querySelector('[data-add-input="' + fieldName + '"]');
+    if (!field || !input) return;
+    var name = input.value.replace(/\s+/g, " ").trim();
+    if (!name) { input.focus(); return; }
+    // Typing a name that is already on the list just selects it.
+    var lower = name.toLowerCase();
+    var builtIn = (field.choices || []).filter(function (c) { return c.label.toLowerCase() === lower || c.value.toLowerCase() === lower; })[0];
+    var custom = customChoices(field.list);
+    var existing = custom.filter(function (n) { return n.toLowerCase() === lower; })[0];
+    var value = builtIn ? builtIn.value : existing || name;
+    if (!builtIn && !existing) setCustomChoices(field.list, custom.concat([name]));
+    headerFor(STATE.activeModule)[fieldName] = value;
+    saveState();
+    renderModule(STATE.activeModule);
+  }
+
+  function removeAddChoice(fieldName) {
+    var field = findHeaderField(STATE.activeModule, fieldName);
+    if (!field) return;
+    var current = headerFor(STATE.activeModule)[fieldName];
+    if (!window.confirm("Remove \u201c" + current + "\u201d from the " + listWords(field.list).noun +
+        " list on this phone?\n\nAudits already saved keep the name. You can add it again any time.")) return;
+    setCustomChoices(field.list, customChoices(field.list).filter(function (n) { return n !== current; }));
+    renderModule(STATE.activeModule);
+  }
+
+  function wireAddChoice() {
+    el.assessmentRoot.addEventListener("click", function (e) {
+      var save = e.target.closest("[data-add-save]");
+      if (save) { saveAddChoice(save.getAttribute("data-add-save")); return; }
+      if (e.target.closest("[data-add-cancel]")) { renderModule(STATE.activeModule); return; }
+      var remove = e.target.closest("[data-add-remove]");
+      if (remove) removeAddChoice(remove.getAttribute("data-add-remove"));
     });
   }
 
@@ -867,11 +1014,17 @@
     return rows;
   }
 
+  function auditDetailRows(moduleKey) {
+    var pairs = headerPairs(moduleKey);
+    if (!pairs.length) return [];
+    return [["Audit details", "", ""]].concat(pairs.map(function (p) { return [p[0], p[1], ""]; }), [[""]]);
+  }
+
   function moduleSheetRows(moduleKey, sections, title) {
     var mod = MODULES[moduleKey];
     var answers = answersFor(moduleKey);
     var remarks = remarksFor(moduleKey);
-    var rows = [[title, "", ""], ["Section", "Item", "Response"]];
+    var rows = [[title, "", ""]].concat(auditDetailRows(moduleKey), [["Section", "Item", "Response"]]);
     sections.forEach(function (s) {
       var score = sectionScore(s.items, answers);
       s.items.forEach(function (it) {
@@ -889,7 +1042,7 @@
   function bundleSheetRows(moduleKey) {
     var mod = MODULES[moduleKey];
     var entries = bundleEntriesFor(moduleKey);
-    var rows = [[mod.patientBundle.title, "", ""], ["Patient", "Section / Item", "Response"]];
+    var rows = [[mod.patientBundle.title, "", ""]].concat(auditDetailRows(moduleKey), [["Patient", "Section / Item", "Response"]]);
     entries.forEach(function (p, i) {
       var label = "Patient " + (i + 1) + " (MRN " + (p.mrn || "—") + ", Room " + (p.room || "—") + ")";
       mod.patientBundle.sections.forEach(function (s) {
@@ -907,7 +1060,7 @@
   function observationSheetRows(moduleKey) {
     var mod = MODULES[moduleKey];
     var obs = observationsFor(moduleKey);
-    var rows = [[mod.title, "", ""], ["#", "Field", "Response"]];
+    var rows = [[mod.title, "", ""]].concat(auditDetailRows(moduleKey), [["#", "Field", "Response"]]);
     obs.forEach(function (o, i) {
       mod.observationFields.forEach(function (f) {
         rows.push([i + 1, f.label, responseLabel(f.list, (o.values || {})[f.name])]);
@@ -929,6 +1082,10 @@
         rows.push([""]);
         return;
       }
+      headerPairs(mk).forEach(function (p) {
+        var f = (mod.headerFields || []).filter(function (x) { return x.label === p[0]; })[0];
+        if (f && f.type === "select") rows.push([mod.title, p[0] + ": " + p[1], "", "", "", ""]);
+      });
       var answers = answersFor(mk);
       (mod.sections || []).forEach(function (s) {
         var score = sectionScore(s.items, answers);
@@ -1016,6 +1173,7 @@
     MODULE_KEYS.forEach(function (mk) {
       var mod = MODULES[mk];
       if (mod.observationFields) {
+        headerPairs(mk).forEach(function (p) { rows.push([mod.title, "", "Audit details", p[0], p[1], ""]); });
         observationsFor(mk).forEach(function (o, i) {
           mod.observationFields.forEach(function (f) {
             rows.push([mod.title, "", "Opportunity " + (i + 1), f.label, responseLabel(f.list, (o.values || {})[f.name]), ""]);
@@ -1025,6 +1183,7 @@
       }
       var answers = answersFor(mk);
       var remarks = remarksFor(mk);
+      headerPairs(mk).forEach(function (p) { rows.push([mod.title, "", "Audit details", p[0], p[1], ""]); });
       (mod.sections || []).forEach(function (s) {
         s.items.forEach(function (it) {
           rows.push([mod.title, s.part || "", s.title, it.label, responseLabel(mod.scale, answers[it.name]), s.remark ? remarks[s.remark] || "" : ""]);
@@ -1112,7 +1271,7 @@
     };
   }
 
-  function wrap(title, answers, extra) {
+  function wrapPayload(title, answers, extra) {
     var link = linkSettings() || {};
     var payload = {
       id: newId(),
@@ -1133,6 +1292,14 @@
   function payloadsFor(moduleKey) {
     var mod = MODULES[moduleKey];
     var out = [];
+    var details = {};
+    headerPairs(moduleKey).forEach(function (p) { details[p[0]] = p[1]; });
+    function wrap(title, answers, extra) {
+      var merged = {};
+      for (var k in details) { if (details.hasOwnProperty(k)) merged[k] = details[k]; }
+      if (extra) { for (var j in extra) { if (extra.hasOwnProperty(j)) merged[j] = extra[j]; } }
+      return wrapPayload(title, answers, merged);
+    }
 
     if (mod.observationFields) {
       observationsFor(moduleKey).forEach(function (obs) {
@@ -1338,6 +1505,7 @@
     renderModuleNav();
     wireModuleNav();
     wireAssessmentRoot();
+    wireAddChoice();
     wireResetButtons();
     wireExportButtons();
     setActiveModule(STATE.activeModule || "cash");
@@ -1357,6 +1525,13 @@
     answersFor: answersFor,
     observationsFor: observationsFor,
     bundleEntriesFor: bundleEntriesFor,
+    /** The OPD / ward (and other pick-list details) chosen for a module, for the dashboard. */
+    unitAudited: function (key) {
+      var mod = MODULES[key] || {};
+      return headerPairs(key).filter(function (p) {
+        return (mod.headerFields || []).some(function (f) { return f.type === "select" && f.label === p[0]; });
+      }).map(function (p) { return p[1]; }).join(", ");
+    },
     openModule: function (key) { setActiveModule(key); renderModuleNav(); window.scrollTo(0, 0); },
     // Sending to the central sheet, shared with the Health Literacy tab.
     central: {
@@ -1367,7 +1542,7 @@
       flush: function () { return flushOutbox(true); },
       /** Queues one record (stable id, so a resend replaces its row) and tries to send. */
       send: function (id, title, answers, info) {
-        var p = wrap(title, answers, info);
+        var p = wrapPayload(title, answers, info);
         p.id = id;
         setOutbox(outbox().filter(function (x) { return x.id !== id; }));
         queue([p]);
